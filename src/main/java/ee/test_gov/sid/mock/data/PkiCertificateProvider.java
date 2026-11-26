@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Enumeration;
 import java.util.Map;
@@ -37,8 +38,13 @@ public class PkiCertificateProvider {
     }
 
     private final String baseUrl;
-    private final HttpClient http = HttpClient.newHttpClient();
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    // Issuing generates two keys (RSA-6144 for this CA), which takes the PKI seconds.
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(60);
+
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
     private final Map<String, Leaf> leaves = new ConcurrentHashMap<>();
+    private final Map<String, Object> identityLocks = new ConcurrentHashMap<>();
 
     public PkiCertificateProvider(SidMockProperties sidMockProperties) {
         String pkiUrl = sidMockProperties.pkiUrl();
@@ -61,20 +67,34 @@ public class PkiCertificateProvider {
         // The PKI takes the personal code as 11 digits (PNOLV-010404-29990 -> 01040429990).
         String code = matcher.group("code").replaceAll("\\D", "");
         String type = sessionType == DataProvider.SessionType.AUTHENTICATION ? "auth" : "sign";
-        return leaves.computeIfAbsent(country + "/" + code + "/" + type, key -> {
+        String identity = country + "/" + code;
+        String key = identity + "/" + type;
+        Leaf known = leaves.get(key);
+        if (known != null) {
+            return known;
+        }
+        // One fetch-or-issue at a time per identity: issuing again would replace the leaf already kept for the other type.
+        synchronized (identityLocks.computeIfAbsent(identity, k -> new Object())) {
+            known = leaves.get(key);
+            if (known != null) {
+                return known;
+            }
             String p12Uri = baseUrl + "/cas/" + ISSUING_CA + "/leaves/" + code + "/" + type + ".p12?password="
                     + P12_PASSWORD + "&country=" + country;
-            HttpResponse<byte[]> p12 = send(HttpRequest.newBuilder(URI.create(p12Uri)).GET().build());
+            HttpRequest get = HttpRequest.newBuilder(URI.create(p12Uri)).timeout(REQUEST_TIMEOUT).GET().build();
+            HttpResponse<byte[]> p12 = send(get);
             if (p12.statusCode() == 404) {
                 issue(country, code);
-                p12 = send(HttpRequest.newBuilder(URI.create(p12Uri)).GET().build());
+                p12 = send(get);
             }
             if (p12.statusCode() != 200) {
                 throw new IllegalStateException("ee-eid-test-pki answered HTTP " + p12.statusCode() + " for the "
                         + type + " PKCS#12 of " + identifier);
             }
-            return load(p12.body());
-        });
+            Leaf leaf = load(p12.body());
+            leaves.put(key, leaf);
+            return leaf;
+        }
     }
 
     private void issue(String country, String code) {
@@ -82,6 +102,7 @@ public class PkiCertificateProvider {
         String body = "{\"code\":\"" + code + "\",\"surname\":\"TESTNUMBER\",\"given\":\"OK\",\"type\":\"both\"}";
         HttpRequest request = HttpRequest.newBuilder(
                         URI.create(baseUrl + "/cas/" + ISSUING_CA + "/leaves?country=" + country))
+                .timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))

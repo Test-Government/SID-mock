@@ -13,6 +13,12 @@ import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.time.Duration
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.CopyOnWriteArrayList
 
 class PkiCertificateProviderSpec extends Specification {
@@ -139,6 +145,30 @@ class PkiCertificateProviderSpec extends Specification {
         "PNOEE-30303039914"  | DataProvider.SessionType.AUTHENTICATION     | "EE"    | "30303039914" | "auth"
         "PNOLT-30303039914"  | DataProvider.SessionType.SIGNING            | "LT"    | "30303039914" | "sign"
         "PNOLV-030303-10012" | DataProvider.SessionType.CERTIFICATE_CHOICE | "LV"    | "03030310012" | "sign"
+    }
+
+    def "issues an identity once when its auth and sign leaves are first asked for at the same time"() {
+        given:
+        PkiCertificateProvider provider = provider("http://localhost:${pki.address.port}")
+        CountDownLatch start = new CountDownLatch(1)
+        ExecutorService executor = Executors.newFixedThreadPool(2)
+
+        when:
+        List<Future<PkiCertificateProvider.Leaf>> leaves = [DataProvider.SessionType.AUTHENTICATION,
+                                                           DataProvider.SessionType.SIGNING].collect { sessionType ->
+            executor.submit({
+                start.await()
+                provider.getLeaf("PNOEE-30303039914", sessionType)
+            } as Callable<PkiCertificateProvider.Leaf>)
+        }
+        start.countDown()
+        leaves*.get(30, TimeUnit.SECONDS)
+
+        then:
+        requests.count { it.startsWith("POST ") } == 1
+
+        cleanup:
+        executor.shutdownNow()
     }
 
     def "fails when the PKI does not issue"() {
