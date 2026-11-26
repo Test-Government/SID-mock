@@ -1,0 +1,71 @@
+suite: helm test pod
+templates:
+  - templates/tests/test-connection.yaml
+release:
+  name: sid
+  namespace: tools
+chart:
+  version: 9.9.9
+  appVersion: 8.8.8
+tests:
+  - it: is a hook pod that fetches the user list through the Service
+    asserts:
+      - isKind: {of: Pod}
+      - equal: {path: metadata.name, value: sid-sid-mock-test}
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: test}
+      - equal: {path: spec.restartPolicy, value: Never}
+      - lengthEqual: {path: spec.containers, count: 1}
+      - equal: {path: "spec.containers[0].name", value: users}
+      - equal: {path: "spec.containers[0].command", value: [curl]}
+      - equal:
+          path: spec.containers[0].args
+          value: ["-fsS", "-m", "10", "-o", "/dev/null", "http://sid-sid-mock.tools.svc:6666/users"]
+
+  - it: is selected by neither Service
+    asserts:
+      - equal: {path: 'metadata.labels["app.kubernetes.io/name"]', value: sid-mock-test}
+      - equal: {path: 'metadata.labels["app.kubernetes.io/component"]', value: test}
+
+  - it: runs the mock's own image, so that a mirror needs no third one
+    set:
+      image.repository: mirror.example.invalid/nortal/sid-mock
+      image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      image.pullSecrets:
+        - name: pull-secret
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: mirror.example.invalid/nortal/sid-mock:v8.8.8@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      - equal: {path: spec.imagePullSecrets, value: [{name: pull-secret}]}
+
+  - it: follows the Service's port and name
+    set:
+      fullnameOverride: smart-id
+      service.port: 80
+    asserts:
+      - equal: {path: "spec.containers[0].args[5]", value: "http://smart-id.tools.svc:80/users"}
+
+  - it: meets the restricted profile like the mock's pod
+    asserts:
+      - equal:
+          path: spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+      - equal:
+          path: spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: {drop: [ALL]}
+      - equal: {path: spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.enableServiceLinks, value: false}
+
+  - it: is not rendered when tests are off
+    set:
+      tests.enabled: false
+    asserts:
+      - hasDocuments: {count: 0}

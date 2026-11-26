@@ -1,0 +1,27 @@
+SID-mock runs as {{ include "sid-mock.image" . }}
+
+It answers the Smart-ID relying party API v2 inside the cluster at
+
+  {{ include "sid-mock.serviceUrl" . }}/smart-id-rp/v2/
+
+Point the relying party's Smart-ID address there. The mock signs with test certificates that
+are built into its image; their OCSP and CA addresses are SK ID Solutions' test services, not
+this cluster.
+
+The same port serves /users and /latest-request without authentication: whoever reaches it
+changes the mock's accounts. Keep it inside the test environment.
+{{- if .Values.redis.enabled }}
+
+Sessions are kept in the chart's own store ({{ include "sid-mock.redisName" . }}), in memory: a new pod of the
+store starts empty, and a session that was open then answers 404.
+{{- end }}
+{{- if .Values.tests.enabled }}
+
+Check the installation:
+
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+{{- end }}
+{{- if eq (int .Values.replicaCount) 0 }}
+
+WARNING: replicaCount is 0: no pod runs and the Service answers nobody.
+{{- end }}

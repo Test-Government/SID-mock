@@ -1,0 +1,206 @@
+suite: the chart's own store
+templates:
+  - templates/redis-deployment.yaml
+  - templates/redis-service.yaml
+release:
+  name: sid
+  namespace: tools
+chart:
+  version: 9.9.9
+  appVersion: 8.8.8
+tests:
+  - it: is one Deployment with one pod that is replaced by stopping it first
+    template: templates/redis-deployment.yaml
+    asserts:
+      - isKind: {of: Deployment}
+      - equal: {path: metadata.name, value: sid-sid-mock-redis}
+      - equal: {path: spec.replicas, value: 1}
+      - equal: {path: spec.strategy, value: {type: Recreate}}
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: sid-mock
+            app.kubernetes.io/instance: sid
+            app.kubernetes.io/component: redis
+
+  - it: stays one pod whatever the number of mock pods, and stops with the mock
+    template: templates/redis-deployment.yaml
+    set:
+      replicaCount: 3
+    asserts:
+      - equal: {path: spec.replicas, value: 1}
+
+  - it: stops with the mock
+    template: templates/redis-deployment.yaml
+    set:
+      replicaCount: 0
+    asserts:
+      - equal: {path: spec.replicas, value: 0}
+
+  - it: is a ClusterIP Service on 6379 that selects the store's pod only
+    template: templates/redis-service.yaml
+    set:
+      service.type: NodePort
+    asserts:
+      - isKind: {of: Service}
+      - equal: {path: metadata.name, value: sid-sid-mock-redis}
+      - equal: {path: spec.type, value: ClusterIP}
+      - equal:
+          path: spec.ports
+          value:
+            - {name: redis, port: 6379, targetPort: redis, protocol: TCP}
+      - equal: {path: 'spec.selector["app.kubernetes.io/component"]', value: redis}
+
+  - it: is not rendered with a store of one's own
+    set:
+      redis.enabled: false
+      redis.uri: redis://valkey.example.invalid:6379
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: runs Valkey in memory only, bounded, evicting the sessions used least recently
+    template: templates/redis-deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/valkey/valkey:8.1.12-alpine
+      - equal: {path: "spec.template.spec.containers[0].command", value: [valkey-server]}
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: ["--port", "6379", "--maxmemory", "96mb", "--maxmemory-policy", "volatile-lru", "--appendonly", "no", "--save", ""]
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec.command
+          value: [valkey-cli, ping]
+
+  - it: takes another memory bound
+    template: templates/redis-deployment.yaml
+    set:
+      redis.maxmemory: 1gb
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].args[3]", value: 1gb}
+
+  - it: refuses a memory bound Valkey would not read
+    template: templates/redis-deployment.yaml
+    set:
+      redis.maxmemory: 96Mi
+    asserts:
+      - failedTemplate:
+          errorPattern: "redis/maxmemory"
+
+  - it: takes a mirror's repository, a tag and a digest, and the mock's pull policy and secrets
+    template: templates/redis-deployment.yaml
+    set:
+      redis.image.repository: mirror.example.invalid/valkey/valkey
+      redis.image.tag: 9.9.9-alpine
+      redis.image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+      image.pullPolicy: Always
+      image.pullSecrets:
+        - name: pull-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.invalid/valkey/valkey:9.9.9-alpine@sha256:1111111111111111111111111111111111111111111111111111111111111111
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Always}
+      - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: pull-secret}]}
+
+  - it: runs a digest alone
+    template: templates/redis-deployment.yaml
+    set:
+      redis.image.tag: ""
+      redis.image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/valkey/valkey@sha256:1111111111111111111111111111111111111111111111111111111111111111
+
+  - it: refuses an image without a tag or a digest
+    template: templates/redis-deployment.yaml
+    set:
+      redis.image.tag: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "redis.image.tag or redis.image.digest is required"
+
+  - it: refuses the tag latest
+    template: templates/redis-deployment.yaml
+    set:
+      redis.image.tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "redis/image/tag"
+
+  - it: meets the restricted profile as the image's valkey user
+    template: templates/redis-deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: {drop: [ALL]}
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.enableServiceLinks, value: false}
+      - equal: {path: spec.template.spec.serviceAccountName, value: sid-sid-mock}
+
+  - it: leaves the store's ids to the cluster when they are null
+    template: templates/redis-deployment.yaml
+    set:
+      redis.security.runAsUser: null
+      redis.security.runAsGroup: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile: {type: RuntimeDefault}
+
+  - it: has /data as its only volume, a size-limited emptyDir
+    template: templates/redis-deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: data, mountPath: /data}
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: data
+              emptyDir: {sizeLimit: 16Mi}
+
+  - it: follows the pods' labels, resources of its own and the placement of all pods
+    template: templates/redis-deployment.yaml
+    set:
+      podLabels:
+        example.invalid/tier: test
+      podAnnotations:
+        example.invalid/note: mock
+      resources:
+        limits:
+          memory: 512Mi
+      redis.resources:
+        limits:
+          memory: 128Mi
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - key: example.invalid/test
+          operator: Exists
+      affinity:
+        nodeAffinity: {}
+      priorityClassName: example-priority
+    asserts:
+      - equal: {path: 'spec.template.metadata.labels["example.invalid/tier"]', value: test}
+      - notExists: {path: spec.template.metadata.annotations}
+      - equal: {path: "spec.template.spec.containers[0].resources.limits.memory", value: 128Mi}
+      - equal: {path: 'spec.template.spec.nodeSelector["kubernetes.io/os"]', value: linux}
+      - equal: {path: "spec.template.spec.tolerations[0].key", value: example.invalid/test}
+      - notExists: {path: spec.template.spec.affinity}
+      - equal: {path: spec.template.spec.priorityClassName, value: example-priority}

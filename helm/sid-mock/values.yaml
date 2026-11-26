@@ -1,0 +1,189 @@
+# The sections are fixed so that a later value has a place without a rename: names, image,
+# the mock's configuration, service, probes, resources, security, the session store, placement,
+# pass-throughs, tests. Every default of `config` is the mock's own (README of the repository,
+# "Configuration").
+
+# -- Replaces the chart name in object names and labels.
+nameOverride: ""
+# -- Replaces the whole object name (default: the release name, with the chart name appended
+# unless it already contains it). Set it when other configuration has to name the Service.
+fullnameOverride: ""
+
+image:
+  # -- The mock's image. Behind a registry mirror only this changes.
+  repository: docker.io/nortal/sid-mock
+  # -- Image tag. Empty means `v` + the chart's appVersion. `latest` is refused.
+  # @default -- `v` + appVersion
+  tag: ""
+  # -- Image digest (`sha256:` and 64 hexadecimal digits). When set, the reference is
+  # `repository:tag@digest` and the digest decides what runs.
+  digest: ""
+  # -- When the kubelet pulls the image.
+  pullPolicy: IfNotPresent
+  # -- Names of the pull secrets, as `- name: <secret>`. Used by all pods of the chart: the
+  # mock's, the store's and the `helm test` pod.
+  pullSecrets: []
+
+# The mock's own settings, under their own names: the chart writes them as the `sid-mock:`
+# block of the configuration file the image reads (`MOCK_CONFIGURATION_PATH`). The schema
+# accepts these keys and no other; a setting the chart does not know goes into `extraEnv`
+# under its Micronaut name (`sid-mock.some-key` is `SID_MOCK_SOME_KEY`). A key set to `null`
+# is left out, and the mock uses its own default.
+config:
+  # -- The least time a session stays `RUNNING` before the mock completes it (`500ms`, `1s`,
+  # `2m`). The mock (1.3.0) keeps one event-loop thread busy for every status poll that waits
+  # for it: use `0s` under load.
+  delay: 1s
+  # -- How long the store keeps a session and its answer.
+  expiration: 5m
+  # -- Keep the request that started a session, for `expiration`, to be read back from
+  # `/latest-request`.
+  store-session-init-requests: false
+  # -- On the `/document/` addresses: answer with the document number of the request instead
+  # of accepting only numbers that end in `MOCK-Q`. The certificate keeps its own number.
+  override-document-number: false
+
+# -- Further environment variables of the mock's container, as Kubernetes `env` entries (`name`
+# with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a Micronaut property. A name the chart
+# sets itself is refused, and so is the Micronaut name of a `config` key.
+extraEnv: []
+
+# -- Number of mock pods, or 0 to stop the mock and the chart's own store. Sessions are in the
+# store, so any pod answers for any session. The accounts are not: a change made through
+# `/users` is in the memory of the pod that received it, and gone when that pod is.
+replicaCount: 1
+
+service:
+  # -- Service type.
+  type: ClusterIP
+  # -- Port of the Service. The container always listens on 6666.
+  port: 6666
+  # -- Fixed node port, used only when `type` is `NodePort`; empty lets the cluster choose.
+  nodePort: null
+  # -- Annotations of the Service.
+  annotations: {}
+
+serviceAccount:
+  # -- Create a ServiceAccount for the pods. It has no role and its token is not mounted.
+  create: true
+  # -- Name of the ServiceAccount. Empty: the chart's full name when `create` is true, else
+  # `default`.
+  name: ""
+  # -- Annotations of the created ServiceAccount.
+  annotations: {}
+
+# The mock has no health address: each probe only opens the container's port, which answers
+# once Micronaut is up.
+probes:
+  startup:
+    # -- Hold the other probes back until the port is open once.
+    enabled: true
+    # -- Seconds between attempts.
+    periodSeconds: 2
+    # -- Seconds one attempt may take.
+    timeoutSeconds: 2
+    # -- Attempts before the container is restarted. With `periodSeconds` this is the start-up
+    # budget: 120 seconds by default. The mock listens within a few seconds on an idle machine;
+    # it has not been measured on a loaded node.
+    failureThreshold: 60
+  readiness:
+    # -- Take the pod out of the Service while its port is closed.
+    enabled: true
+    # -- Seconds between attempts.
+    periodSeconds: 5
+    # -- Seconds one attempt may take.
+    timeoutSeconds: 2
+    # -- Failed attempts before the pod is not ready.
+    failureThreshold: 3
+  liveness:
+    # -- Restart the container when its port stays closed.
+    enabled: true
+    # -- Seconds between attempts.
+    periodSeconds: 20
+    # -- Seconds one attempt may take.
+    timeoutSeconds: 2
+    # -- Failed attempts before the container is restarted.
+    failureThreshold: 3
+
+# -- Requests and limits of the mock's container. Empty by default: the mock has not been
+# load-tested, so the chart has no figure to offer. The image sets no heap size, so the JVM
+# takes a quarter of the memory limit, and of the node's memory when there is no limit: set
+# `limits.memory`, and `JAVA_TOOL_OPTIONS` in `extraEnv` for another share.
+resources: {}
+
+security:
+  # -- User id of the mock's process. The image names no user and would run as root; the mock
+  # only reads its jar and its configuration, so any other id works. `null` leaves the choice
+  # to the cluster, which then has to give one that is not root.
+  runAsUser: 10001
+  # -- Group id of the mock's process, as `runAsUser`.
+  runAsGroup: 10001
+
+tmp:
+  # -- Size limit of the `emptyDir` at `/tmp`, the only writable path of the mock's container.
+  # The mock (1.3.0) writes no file there.
+  sizeLimit: 64Mi
+
+# -- Seconds between the stop signal and the kill. The mock stops at once on the signal.
+terminationGracePeriodSeconds: 30
+
+# The session store. The mock keeps every session there, for `config.expiration`, and nothing
+# needs one after that.
+redis:
+  # -- Run the chart's own store: one Valkey pod and its Service, without persistence, without
+  # a password. `false`: a store of your own, named by `uri`.
+  enabled: true
+  # -- Address of a store of your own (`redis://host:6379`, `rediss://` for TLS), used when
+  # `enabled` is false; it is the mock's `REDIS_URI`. An address that holds a password does not
+  # belong in values: leave this empty and give `REDIS_URI` in `extraEnv` from a Secret
+  # (`valueFrom.secretKeyRef`).
+  uri: ""
+  image:
+    # -- Image of the chart's own store. It has to be a Valkey image: the chart starts
+    # `valkey-server` and probes with `valkey-cli`. Behind a registry mirror only this changes.
+    repository: docker.io/valkey/valkey
+    # -- Tag of that image. Required unless `digest` is set; `latest` is refused.
+    tag: 8.1.12-alpine
+    # -- Digest of that image, as `image.digest`.
+    digest: ""
+  # -- Memory the store may fill with sessions, as Valkey's `maxmemory` reads it: a number and
+  # `kb`, `mb` or `gb`. One signature is two sessions of about 4 kB each; beyond this the store
+  # evicts the sessions it used least recently. Keep it below the container's memory limit.
+  maxmemory: 96mb
+  # -- Requests and limits of the store's container. Empty by default, as `resources`.
+  resources: {}
+  security:
+    # -- User id of the store's process. The default is the `valkey` user of the Valkey image.
+    # `null` leaves the choice to the cluster.
+    runAsUser: 999
+    # -- Group id of the store's process, as `runAsUser`.
+    runAsGroup: 1000
+  data:
+    # -- Size limit of the `emptyDir` at `/data`, the store's working directory. Persistence is
+    # off: nothing is written there.
+    sizeLimit: 16Mi
+
+# -- Annotations of the mock's pod.
+podAnnotations: {}
+# -- Extra labels of all pods of the chart.
+podLabels: {}
+# -- Node selector of all pods of the chart.
+nodeSelector: {}
+# -- Tolerations of all pods of the chart.
+tolerations: []
+# -- Affinity of the mock's pod.
+affinity: {}
+# -- Topology spread constraints of the mock's pod.
+topologySpreadConstraints: []
+# -- Priority class of the mock's pod and the store's.
+priorityClassName: ""
+
+# -- Extra volumes of the mock's pod.
+extraVolumes: []
+# -- Extra volume mounts of the mock's container.
+extraVolumeMounts: []
+
+tests:
+  # -- Render the `helm test` pod: it fetches the mock's user list (`/users`) through the
+  # Service. It exists only while `helm test` runs.
+  enabled: true

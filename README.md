@@ -31,6 +31,11 @@ docker compose up
 docker compose up sid-mock-service 
 ```
 
+### On Kubernetes
+[`helm/sid-mock`](helm/sid-mock/README.md) is a Helm chart of the image: the mock, its configuration and a small
+Valkey as its session store, all as pods that meet the Pod Security "restricted" profile. It is not published:
+install it from a checkout.
+
 ## MockData (Users)
 Predefined accounts list should mostly match [SID DEMO test accounts list](https://github.com/SK-EID/smart-id-documentation/wiki/Environment-technical-parameters#accounts).
 

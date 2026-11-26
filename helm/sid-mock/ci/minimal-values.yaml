@@ -1,0 +1,27 @@
+# Everything that can be switched off or emptied: a store of one's own, no settings but the
+# mock's defaults, no probe, no ServiceAccount, no id, no test pod.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+config:
+  delay: null
+  expiration: null
+  store-session-init-requests: null
+  override-document-number: null
+replicaCount: 0
+serviceAccount:
+  create: false
+probes:
+  startup:
+    enabled: false
+  readiness:
+    enabled: false
+  liveness:
+    enabled: false
+security:
+  runAsUser: null
+  runAsGroup: null
+redis:
+  enabled: false
+  uri: redis://valkey.example.invalid:6379
+tests:
+  enabled: false
