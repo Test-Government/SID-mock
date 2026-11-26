@@ -30,6 +30,8 @@ public class DataProvider {
 
     public final SidMockProperties sidMockProperties;
 
+    private final PkiCertificateProvider pkiCertificateProvider;
+
     public static PrivateKey privateKey;
 
     static {
@@ -156,7 +158,7 @@ public class DataProvider {
 
     public void putResponseData(UUID sessionId, String identifier, SessionInitData inputData) throws Exception {
         long returnTime = System.currentTimeMillis() + sidMockProperties.delay().toMillis();
-        ResponseData responseData = ResponseData.generateResponseData(identifier, inputData, returnTime);
+        ResponseData responseData = ResponseData.generateResponseData(identifier, inputData, returnTime, pkiCertificateProvider);
         JsonMapper jsonMapper = new JsonMapper();
         this.redisConnection.sync().set(
                 sessionId.toString(),

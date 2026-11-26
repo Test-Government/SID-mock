@@ -70,6 +70,7 @@ sid-mock:
   expiration: 5m
   store-session-init-requests: false
   override-document-number: false
+  pki-url: http://localhost:8082 # optional
 ```
 | configuration key                    | description                                                                                                                                                                                                                                                                                                                                                                                                                             |
 |--------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -77,7 +78,28 @@ sid-mock:
 | sid-mock.expiration                  | How long mock will retain a session and its generated response.                                                                                                                                                                                                                                                                                                                                                                         |
 | sid-mock.store-session-init-requests | Whether mock will store session init request info (how long is defined by expiration key)                                                                                                                                                                                                                                                                                                                                               |
 | sid-mock.override-document-number    | Applies to /documentnumber/ endpoints.<br/> If **true**, mock uses provided document number (with valid format) in response body. **Note! this will not change the document number in certificate and therefore creates a mismatch.**<br/> If **false**, mock permits only document numbers ending in "**MOCK-Q**" (matches embedded certificates).<br/> For other endpoints mock always returns document number with "MOCK-Q" suffix.  |
+| sid-mock.pki-url                     | Optional. Base URL of the [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) management API. When set, user certificates and keys come from that PKI instead of the embedded keystores, see [Certificates from ee-eid-test-pki](#certificates-from-ee-eid-test-pki). |
 
+
+### Certificates from ee-eid-test-pki
+By default the mock answers with the embedded certificates, which are issued by SK's `TEST of EID-SK 2016` and
+share one key; their OCSP is SK demo (see [OCSP](#ocsp)).
+
+With `sid-mock.pki-url` set, the mock takes each user's certificate **and key** from the
+[ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) management API, CA `community-eidq2024e`
+(`COMMUNITY TEST of SK ID Solutions EID-Q 2024E`). A signature made through the mock then validates against that
+PKI's chain, and its OCSP and CRL are the PKI's own, so nothing outside the test setup is called.
+
+* On the first use of an identifier the mock downloads the leaf as PKCS#12 and issues the identity first if the
+  PKI does not have it. It keeps certificate and key for the life of the process: restart the mock after the PKI
+  has lost its identities.
+* The first use takes as long as the PKI's key generation (seconds with RSA-6144), and the PKI's OCSP responder
+  learns a new certificate about a second after issuing. Before a test run, call each identifier once
+  (a certificate choice session is enough).
+* The identifier must give an 11-digit personal code once separators are removed (`PNOLV-030303-10012` becomes
+  `03030310012` with country `LV`). Others, such as `PNOBB-0303039903`, get HTTP 500.
+* The users list decides the response type; the certificates have the name `TESTNUMBER,OK` and the
+  document number suffix "MOCK-Q" for every identifier.
 
 In addition, it is possible to edit or override predefined users list and their responses.
 

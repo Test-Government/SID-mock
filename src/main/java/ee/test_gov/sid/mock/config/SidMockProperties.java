@@ -2,6 +2,7 @@ package ee.test_gov.sid.mock.config;
 
 import io.micronaut.context.annotation.ConfigurationProperties;
 import io.micronaut.context.annotation.Context;
+import io.micronaut.core.annotation.Nullable;
 
 import java.time.Duration;
 
@@ -14,6 +15,8 @@ public record SidMockProperties(
 
         Boolean storeSessionInitRequests,
 
-        Boolean overrideDocumentNumber
+        Boolean overrideDocumentNumber,
+
+        @Nullable String pkiUrl
 ) {
 }
