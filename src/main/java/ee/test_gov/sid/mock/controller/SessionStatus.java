@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -20,28 +21,29 @@ public class SessionStatus {
     private final DataProvider dataProvider;
 
     @Get(produces = MediaType.APPLICATION_JSON)
-    public HttpResponse<Map<String, Object>> sessionStatus(@PathVariable String sessionId, @QueryValue(defaultValue = "60500") long timeoutMs) {
+    public CompletableFuture<HttpResponse<Map<String, Object>>> sessionStatus(@PathVariable String sessionId, @QueryValue(defaultValue = "60500") long timeoutMs) {
         log.info("Received status check request for session id '{}'", sessionId);
         try {
-            Map<String, Object> responseData = dataProvider.getResponseData(sessionId, timeoutMs);
-            log.info("Session status found for session id '{}'", sessionId);
-            log.debug(responseData.toString());
-            return HttpResponse.ok(
-                    responseData
-            );
+            return dataProvider.getResponseData(sessionId, timeoutMs).thenApply(responseData -> {
+                log.info("Session status found for session id '{}'", sessionId);
+                log.debug(responseData.toString());
+                return HttpResponse.ok(
+                        responseData
+                );
+            });
         } catch (NotFoundException e) {
             log.info("Session not found for session id '{}'", sessionId);
-            return HttpResponse.notFound(
+            return CompletableFuture.completedFuture(HttpResponse.notFound(
                     Map.of(
                             "code", 404,
                             "message", "Not Found"
-                    ));
+                    )));
         } catch (Exception e) {
             log.error("Unable to create authentication response", e);
-            return HttpResponse.serverError(
+            return CompletableFuture.completedFuture(HttpResponse.serverError(
                     Map.of(
                             "error", e.getMessage()
-                    ));
+                    )));
         }
     }
 }

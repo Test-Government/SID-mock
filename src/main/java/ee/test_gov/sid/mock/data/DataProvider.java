@@ -17,6 +17,8 @@ import java.security.*;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static io.lettuce.core.SetArgs.Builder.ex;
 
@@ -163,8 +165,12 @@ public class DataProvider {
         );
     }
 
-    public Map<String, Object> getResponseData(String sessionId, long timeoutMs) throws Exception {
-        long timeLimit = System.currentTimeMillis() + timeoutMs;
+    /**
+     * Completes with the stored response once the session's delay has passed, or with state RUNNING
+     * when timeoutMs runs out first. The wait is a timer: no thread is held while a poll is open.
+     */
+    public CompletableFuture<Map<String, Object>> getResponseData(String sessionId, long timeoutMs) throws Exception {
+        long now = System.currentTimeMillis();
         String redisResponseData = this.redisConnection.sync().get(sessionId);
         if (redisResponseData == null) {
             throw new NotFoundException("Session not found");
@@ -172,12 +178,14 @@ public class DataProvider {
         JsonMapper jsonMapper = new JsonMapper();
         try {
             ResponseData responseData = jsonMapper.readValue(redisResponseData, ResponseData.class);
-            while (System.currentTimeMillis() < timeLimit) {
-                if (System.currentTimeMillis() >= responseData.returnTime) {
-                    return responseData.jsonBody;
-                }
+            boolean completesInTime = responseData.returnTime < now + timeoutMs;
+            Map<String, Object> answer = completesInTime ? responseData.jsonBody : Map.of("state", "RUNNING");
+            long waitMs = completesInTime ? responseData.returnTime - now : timeoutMs;
+            if (waitMs <= 0) {
+                return CompletableFuture.completedFuture(answer);
             }
-            return Map.of("state", "RUNNING");
+            return CompletableFuture.supplyAsync(() -> answer,
+                    CompletableFuture.delayedExecutor(waitMs, TimeUnit.MILLISECONDS, Runnable::run));
         } catch (JsonProcessingException e) {
             throw new Exception("Unable to parse stored response", e);
         }
