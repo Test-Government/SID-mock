@@ -143,7 +143,7 @@ redis:
     # `valkey-server` and probes with `valkey-cli`. Behind a registry mirror only this changes.
     repository: docker.io/valkey/valkey
     # -- Tag of that image. Required unless `digest` is set; `latest` is refused.
-    tag: 8.1.12-alpine
+    tag: 9.0.8-alpine
     # -- Digest of that image, as `image.digest`.
     digest: ""
   # -- Memory the store may fill with sessions, as Valkey's `maxmemory` reads it: a number and

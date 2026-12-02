@@ -63,7 +63,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: docker.io/valkey/valkey:8.1.12-alpine
+          value: docker.io/valkey/valkey:9.0.8-alpine
       - equal: {path: "spec.template.spec.containers[0].command", value: [valkey-server]}
       - equal:
           path: spec.template.spec.containers[0].args

@@ -177,7 +177,7 @@ autoscaling, no PodDisruptionBudget: a test tool.
 | redis.enabled | bool | `true` | Run the chart's own store: one Valkey pod and its Service, without persistence, without a password. `false`: a store of your own, named by `uri`. |
 | redis.image.digest | string | `""` | Digest of that image, as `image.digest`. |
 | redis.image.repository | string | `"docker.io/valkey/valkey"` | Image of the chart's own store. It has to be a Valkey image: the chart starts `valkey-server` and probes with `valkey-cli`. Behind a registry mirror only this changes. |
-| redis.image.tag | string | `"8.1.12-alpine"` | Tag of that image. Required unless `digest` is set; `latest` is refused. |
+| redis.image.tag | string | `"9.0.8-alpine"` | Tag of that image. Required unless `digest` is set; `latest` is refused. |
 | redis.maxmemory | string | `"96mb"` | Memory the store may fill with sessions, as Valkey's `maxmemory` reads it: a number and `kb`, `mb` or `gb`. One signature is two sessions of about 4 kB each; beyond this the store evicts the sessions it used least recently. Keep it below the container's memory limit. |
 | redis.resources | object | `{}` | Requests and limits of the store's container. Empty by default, as `resources`. |
 | redis.security.runAsGroup | int | `1000` | Group id of the store's process, as `runAsUser`. |
