@@ -27,6 +27,9 @@ dependencies {
     runtimeOnly("org.yaml:snakeyaml")
     implementation("org.apache.groovy:groovy-all:4.0.25")
 
+    // Above the version the Micronaut platform brings (1.18.3), whose Docker client speaks an API
+    // version that Docker Engine 29 refuses.
+    testImplementation(platform("org.testcontainers:testcontainers-bom:1.21.4"))
     testImplementation("org.testcontainers:spock")
     testImplementation("org.testcontainers:testcontainers")
     testImplementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
