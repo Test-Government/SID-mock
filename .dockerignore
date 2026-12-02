@@ -1,0 +1,6 @@
+# Not part of the image: the devbox environment, the chart and the gate.
+.devbox/
+helm/
+scripts/
+devbox.json
+devbox.lock

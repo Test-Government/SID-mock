@@ -1,0 +1,19 @@
+{
+  "packages": {
+    "shellcheck":                           "latest",
+    "hadolint":                             "latest",
+    "actionlint":                           "latest",
+    "kubernetes-helm":                      "latest",
+    "kubernetes-helmPlugins.helm-unittest": "latest",
+    "chart-testing":                        "latest",
+    "helm-docs":                            "latest",
+    "kubeconform":                          "latest",
+    "yamllint":                             "latest",
+    "yamale":                               "latest"
+  },
+  "shell": {
+    "scripts": {
+      "ci": ["sh scripts/ci.sh"]
+    }
+  }
+}

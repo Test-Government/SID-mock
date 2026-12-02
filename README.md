@@ -112,6 +112,16 @@ For this, there are the following endpoints:
     ```
     docker run -p 6379:6379 redis 
     ```
+### Checks that need no Docker
+```
+devbox run ci
+```
+[Devbox](https://www.jetify.com/devbox) brings the tools (`devbox.json`) and `scripts/ci.sh` is the gate:
+shellcheck, hadolint, actionlint and `scripts/chart.sh`, which lints, renders, validates and unit-tests
+`helm/sid-mock` and holds it to the mock (the port, the configuration keys and their defaults, the image's
+name). `helm/sid-mock/README.md` is written by helm-docs from `README.md.gotmpl` and `values.yaml`: change
+those and commit what the gate regenerates. The mock's own tests are `./gradlew test` and need Docker.
+
 ### Continuous building during development
 ```
 ./gradlew run -t
