@@ -1,6 +1,6 @@
 # sid-mock
 
-Chart version 0.1.0-SNAPSHOT, for SID-mock 1.3.0. Kubernetes >=1.25.0-0.
+Chart version 0.1.0-SNAPSHOT, for SID-mock 1.5.0. Kubernetes >=1.25.0-0.
 
 [SID-mock](https://github.com/Test-Government/SID-mock), a mock of the Smart-ID relying party
 API v2, on Kubernetes: a Deployment and a Service for the mock, its configuration as a
@@ -13,7 +13,7 @@ Licence: MIT, the licence of the repository this chart is part of.
 ## Before you install
 
 - **The chart is not published.** Install it from a checkout of the repository.
-- **The image is `docker.io/nortal/sid-mock:v1.3.0`** unless values say otherwise. The
+- **The image is `docker.io/nortal/sid-mock:v1.5.0`** unless values say otherwise. The
   repository publishes an image with every merge to `master`, under a new version tag: set
   `image.tag` for a later one, and `image.digest` to pin what runs.
 - **Two images, one of them not the mock's.** The store is `docker.io/valkey/valkey`. Behind a
