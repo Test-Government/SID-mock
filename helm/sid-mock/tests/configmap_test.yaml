@@ -19,6 +19,7 @@ tests:
               delay: 1s
               expiration: 5m
               override-document-number: false
+              pki-url: ""
               store-session-init-requests: false
 
   - it: passes config through under the mock's own names
@@ -27,6 +28,7 @@ tests:
       config.expiration: 90s
       config.store-session-init-requests: true
       config.override-document-number: true
+      config.pki-url: http://eid-test-pki:8082
     asserts:
       - equal:
           path: data["application.yml"]
@@ -35,6 +37,7 @@ tests:
               delay: 0s
               expiration: 90s
               override-document-number: true
+              pki-url: http://eid-test-pki:8082
               store-session-init-requests: true
 
   - it: leaves a setting that is null to the mock
@@ -47,14 +50,22 @@ tests:
             sid-mock:
               expiration: 5m
               override-document-number: false
+              pki-url: ""
               store-session-init-requests: false
 
   - it: refuses a config key it does not know
     set:
-      config.pki-url: http://pki.example.invalid:8082
+      config.trust-store-path: file:/conf/other.jks
     asserts:
       - failedTemplate:
-          errorPattern: "pki-url"
+          errorPattern: "trust-store-path"
+
+  - it: refuses a PKI address that is no address
+    set:
+      config.pki-url: eid-test-pki:8082
+    asserts:
+      - failedTemplate:
+          errorPattern: "config/pki-url"
 
   - it: refuses a duration that is none
     set:

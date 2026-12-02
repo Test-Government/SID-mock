@@ -60,6 +60,31 @@ What the mock answers, and to which accounts, is described in the
   a password: leave `redis.uri` empty and give `REDIS_URI` in `extraEnv` with
   `valueFrom.secretKeyRef`.
 
+## Certificates from a test PKI
+
+By default the mock answers with the certificates built into its image, which are issued by
+SK's `TEST of EID-SK 2016` and share one key. With `config.pki-url` set to the management API
+of an [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki), it takes every
+user's certificate and key from that PKI instead (CA `community-eidq2024e`), so that a
+signature made through the mock validates against the PKI's chain, OCSP and CRL, and nothing
+outside the test setup is called:
+
+```yaml
+config:
+  pki-url: http://eid-test-pki:8082
+```
+
+- The mock asks the PKI on the first use of an identifier, issues the identity if the PKI
+  does not have it, and keeps certificate and key for the life of its process. **Restart the
+  mock after the PKI's pod was replaced** and has lost its identities:
+  `kubectl rollout restart deployment/<name>`.
+- The first use of an identifier takes as long as the PKI's key generation. Before a test
+  run, call each identifier once; a certificate choice session is enough.
+- The PKI's management API has no authentication, and the address is reached over plain HTTP
+  inside the cluster.
+- The README of the repository, "Certificates from ee-eid-test-pki", has the rest: which
+  identifiers work, and what the certificates say.
+
 ## The store, and what is forgotten
 
 - **Sessions are in the store**, each for `config.expiration`. Every mock pod answers for every
@@ -115,8 +140,6 @@ redis:
 
 ## Known limits
 
-- With `config.delay` above `0s` the mock (1.3.0) keeps one event-loop thread busy for every
-  status poll that is waiting, so a few dozen open sessions take all of its CPU.
 - The mock has no health address: the probes only open its port, and `helm test` fetches the
   user list.
 - The mock has no metrics.
@@ -143,9 +166,10 @@ autoscaling, no PodDisruptionBudget: a test tool.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity of the mock's pod. |
-| config.delay | string | `"1s"` | The least time a session stays `RUNNING` before the mock completes it (`500ms`, `1s`, `2m`). The mock (1.3.0) keeps one event-loop thread busy for every status poll that waits for it: use `0s` under load. |
+| config.delay | string | `"1s"` | The least time a session stays `RUNNING` before the mock completes it (`500ms`, `1s`, `2m`). A status poll that waits for it holds no thread. |
 | config.expiration | string | `"5m"` | How long the store keeps a session and its answer. |
 | config.override-document-number | bool | `false` | On the `/document/` addresses: answer with the document number of the request instead of accepting only numbers that end in `MOCK-Q`. The certificate keeps its own number. |
+| config.pki-url | string | `""` | Base address of the management API of an [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki), such as `http://eid-test-pki:8082`. When set, the mock takes every user's certificate and key from that PKI instead of the keystores built into its image. Empty: the built-in certificates. |
 | config.store-session-init-requests | bool | `false` | Keep the request that started a session, for `expiration`, to be read back from `/latest-request`. |
 | extraEnv | list | `[]` | Further environment variables of the mock's container, as Kubernetes `env` entries (`name` with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a Micronaut property. A name the chart sets itself is refused, and so is the Micronaut name of a `config` key. |
 | extraVolumeMounts | list | `[]` | Extra volume mounts of the mock's container. |
@@ -196,6 +220,6 @@ autoscaling, no PodDisruptionBudget: a test tool.
 | serviceAccount.name | string | `""` | Name of the ServiceAccount. Empty: the chart's full name when `create` is true, else `default`. |
 | terminationGracePeriodSeconds | int | `30` | Seconds between the stop signal and the kill. The mock stops at once on the signal. |
 | tests.enabled | bool | `true` | Render the `helm test` pod: it fetches the mock's user list (`/users`) through the Service. It exists only while `helm test` runs. |
-| tmp.sizeLimit | string | `"64Mi"` | Size limit of the `emptyDir` at `/tmp`, the only writable path of the mock's container. The mock (1.3.0) writes no file there. |
+| tmp.sizeLimit | string | `"64Mi"` | Size limit of the `emptyDir` at `/tmp`, the only writable path of the mock's container. The mock writes no file there. |
 | tolerations | list | `[]` | Tolerations of all pods of the chart. |
 | topologySpreadConstraints | list | `[]` | Topology spread constraints of the mock's pod. |

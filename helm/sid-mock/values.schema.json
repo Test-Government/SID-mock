@@ -87,7 +87,8 @@
         "delay": {"$ref": "#/definitions/duration"},
         "expiration": {"$ref": "#/definitions/duration"},
         "store-session-init-requests": {"type": ["boolean", "null"]},
-        "override-document-number": {"type": ["boolean", "null"]}
+        "override-document-number": {"type": ["boolean", "null"]},
+        "pki-url": {"type": ["string", "null"], "pattern": "^$|^https?://[^\\s/]+(/\\S*)?$"}
       }
     },
     "extraEnv": {

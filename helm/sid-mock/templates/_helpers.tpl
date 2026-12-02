@@ -116,7 +116,7 @@ store of the chart's own and without redis.uri, extraEnv has to give REDIS_URI.
 */}}
 {{- define "sid-mock.env" -}}
 {{- $owned := dict "MOCK_CONFIGURATION_PATH" "the chart (the configuration file is mounted at /conf; its settings are config.*)" "MICRONAUT_CONFIG_FILES" "the chart (the configuration file is mounted at /conf; its settings are config.*)" "MICRONAUT_SERVER_PORT" "the chart (the container port is 6666; service.port is the Service's)" -}}
-{{- range $key := list "delay" "expiration" "store-session-init-requests" "override-document-number" }}
+{{- range $key := list "delay" "expiration" "store-session-init-requests" "override-document-number" "pki-url" }}
 {{- $_ := set $owned (printf "SID_MOCK_%s" ($key | upper | replace "-" "_")) (printf "config.%s" $key) }}
 {{- end }}
 {{- $uri := include "sid-mock.redisUri" . -}}

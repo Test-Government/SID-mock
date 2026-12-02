@@ -248,7 +248,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: f913655e69efefdd30ac7a691158aa58847eec2b6567dddc9a5e613f200b8c3e
+          value: 2ace9c67d280829ada3a29a5e3bf107fbbb47d93943e2ecb39c0d1efa32aacff
 
   - it: replaces the pods when config changes
     set:
@@ -256,7 +256,7 @@ tests:
     asserts:
       - notEqual:
           path: spec.template.metadata.annotations["checksum/config"]
-          value: f913655e69efefdd30ac7a691158aa58847eec2b6567dddc9a5e613f200b8c3e
+          value: 2ace9c67d280829ada3a29a5e3bf107fbbb47d93943e2ecb39c0d1efa32aacff
       - matchRegex:
           path: spec.template.metadata.annotations["checksum/config"]
           pattern: "^[a-f0-9]{64}$"

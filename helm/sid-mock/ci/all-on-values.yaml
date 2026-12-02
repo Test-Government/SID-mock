@@ -14,6 +14,7 @@ config:
   expiration: 90s
   store-session-init-requests: true
   override-document-number: true
+  pki-url: http://eid-test-pki.example.invalid:8082
 extraEnv:
   - name: JAVA_TOOL_OPTIONS
     value: -XX:MaxRAMPercentage=75

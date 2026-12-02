@@ -31,8 +31,7 @@ image:
 # is left out, and the mock uses its own default.
 config:
   # -- The least time a session stays `RUNNING` before the mock completes it (`500ms`, `1s`,
-  # `2m`). The mock (1.3.0) keeps one event-loop thread busy for every status poll that waits
-  # for it: use `0s` under load.
+  # `2m`). A status poll that waits for it holds no thread.
   delay: 1s
   # -- How long the store keeps a session and its answer.
   expiration: 5m
@@ -42,6 +41,11 @@ config:
   # -- On the `/document/` addresses: answer with the document number of the request instead
   # of accepting only numbers that end in `MOCK-Q`. The certificate keeps its own number.
   override-document-number: false
+  # -- Base address of the management API of an
+  # [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki), such as
+  # `http://eid-test-pki:8082`. When set, the mock takes every user's certificate and key from
+  # that PKI instead of the keystores built into its image. Empty: the built-in certificates.
+  pki-url: ""
 
 # -- Further environment variables of the mock's container, as Kubernetes `env` entries (`name`
 # with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a Micronaut property. A name the chart
@@ -121,7 +125,7 @@ security:
 
 tmp:
   # -- Size limit of the `emptyDir` at `/tmp`, the only writable path of the mock's container.
-  # The mock (1.3.0) writes no file there.
+  # The mock writes no file there.
   sizeLimit: 64Mi
 
 # -- Seconds between the stop signal and the kill. The mock stops at once on the signal.
