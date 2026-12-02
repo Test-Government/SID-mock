@@ -11,7 +11,8 @@ WORKDIR /home/gradle/src
 
 RUN gradle --no-daemon assemble
 
-FROM docker.io/openjdk:17 as app
+# The JRE of the Java the jar is built for. It has the curl the chart's `helm test` pod calls.
+FROM docker.io/eclipse-temurin:17-jre AS app
 RUN mkdir /app
 COPY --from=build /home/gradle/src/build/libs/*all.jar /app/sid-mock.jar
 EXPOSE 6666

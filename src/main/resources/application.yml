@@ -17,4 +17,5 @@ sid-mock:
   trust-store-path: classpath:sid-mock-ts.jks
   store-session-init-requests: false
   override-document-number: false
+  pki-url: ""
 
