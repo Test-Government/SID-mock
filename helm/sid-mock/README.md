@@ -1,0 +1,201 @@
+# sid-mock
+
+Chart version 0.1.0-SNAPSHOT, for SID-mock 1.3.0. Kubernetes >=1.25.0-0.
+
+[SID-mock](https://github.com/Test-Government/SID-mock), a mock of the Smart-ID relying party
+API v2, on Kubernetes: a Deployment and a Service for the mock, its configuration as a
+ConfigMap, a ServiceAccount, and one Valkey pod with its Service as the store the mock keeps
+its sessions in. A test tool: maintained on a best-effort basis, no support promise, never for
+production.
+
+Licence: MIT, the licence of the repository this chart is part of.
+
+## Before you install
+
+- **The chart is not published.** Install it from a checkout of the repository.
+- **The image is `docker.io/nortal/sid-mock:v1.3.0`** unless values say otherwise. The
+  repository publishes an image with every merge to `master`, under a new version tag: set
+  `image.tag` for a later one, and `image.digest` to pin what runs.
+- **Two images, one of them not the mock's.** The store is `docker.io/valkey/valkey`. Behind a
+  registry mirror both repositories change (see [Behind a registry mirror](#behind-a-registry-mirror)),
+  or the store is one of your own (`redis.enabled: false`, `redis.uri`).
+- **Decide the name of the Service.** The relying party is configured with it. Set
+  `fullnameOverride` when other configuration has to name it.
+
+## Install
+
+```sh
+helm install sid ./helm/sid-mock --set fullnameOverride=sid-mock
+```
+
+The relying party's Smart-ID address is then
+`http://sid-mock.<namespace>.svc:6666/smart-id-rp/v2/`. The install notes print it, and
+`helm test sid` fetches the mock's user list through the Service.
+
+| Service port | Name | What |
+|---|---|---|
+| 6666 | `http` | the Smart-ID relying party API v2 (`/smart-id-rp/v2/`), the accounts (`/users`), the last requests (`/latest-request`) |
+
+What the mock answers, and to which accounts, is described in the
+[README of the repository](https://github.com/Test-Government/SID-mock#readme).
+
+## Configuration
+
+| Values | Where it goes | |
+|---|---|---|
+| `config.*` | the `sid-mock:` block of the configuration file the image reads (`MOCK_CONFIGURATION_PATH`) | the mock's settings under their own names, typed by the schema |
+| `redis.enabled`, `redis.uri` | `REDIS_URI` | the chart's own store, or the address of yours |
+| `extraEnv` | the container's environment | Kubernetes `env` entries, as written: `JAVA_TOOL_OPTIONS`, a Micronaut property |
+
+- A key under `config` that is not listed is refused when the chart is rendered. A key set to
+  `null` is left out of the file and the mock uses its own default.
+- A setting of the mock that the chart does not know goes into `extraEnv` under its Micronaut
+  name: `sid-mock.some-key` is `SID_MOCK_SOME_KEY`.
+- An `extraEnv` entry that names a variable the chart sets is refused, and so is the Micronaut
+  name of a `config` key: the setting would have two sources.
+- The mock reads its configuration when it starts. A change of `config` changes a checksum on
+  the pod template, so `helm upgrade` replaces the mock's pods; `helm rollback` brings the
+  earlier configuration back the same way.
+- The chart renders no Secret. The mock has no secret setting but the address of a store with
+  a password: leave `redis.uri` empty and give `REDIS_URI` in `extraEnv` with
+  `valueFrom.secretKeyRef`.
+
+## The store, and what is forgotten
+
+- **Sessions are in the store**, each for `config.expiration`. Every mock pod answers for every
+  session, so `replicaCount` may be more than 1.
+- **The chart's own store is one Valkey pod that keeps everything in memory**, without
+  persistence and without a password, reachable inside the cluster only. A new pod of it (an
+  upgrade of the store's image, a rollout, the loss of its node) starts empty: a session that
+  was open then answers 404 to its status poll. `redis.maxmemory` bounds it, and beyond the
+  bound the sessions used least recently are evicted.
+- **`redis.enabled: false` with `redis.uri`** uses a Redis-compatible store of your own
+  instead. The chart then renders neither the store's Deployment nor its Service.
+- **Accounts are in the mock's pod, not in the store.** A change made through `/users` reaches
+  the one pod that answered the request and is gone when that pod is. With more than one
+  replica, pods answer with different accounts after such a change: keep `replicaCount` at 1
+  when tests change accounts.
+- **`replicaCount: 0`** stops the mock and the chart's own store.
+
+## Security
+
+- **The mock's port has no authentication.** Whoever reaches it starts sessions, and changes,
+  adds and deletes the mock's accounts through `/users`. The chart has no Ingress and no
+  NetworkPolicy: keep the Service inside the test environment.
+- **The store has no password.** Its Service is a ClusterIP whatever `service.type` is;
+  whoever reaches it inside the cluster reads and writes the sessions. Put a NetworkPolicy of
+  your own in front of it where the namespace is shared.
+- All pods meet the Pod Security "restricted" profile, and no value weakens it: not root, no
+  privilege escalation, all capabilities dropped, the runtime's default seccomp profile, a
+  read-only root file system. The mock's image names no user and would run as root: the chart
+  runs it as `security.runAsUser` (`null` leaves the id to the cluster, which then has to give
+  one that is not root), with `/tmp` as its only writable path. The store runs as the Valkey
+  image's own user.
+- The ServiceAccount has no role, its token is not mounted, and the namespace's Services are
+  not injected as environment variables.
+- The mock signs with test certificates and keys that are built into its image and public in
+  the repository. Their OCSP and CA addresses are SK ID Solutions' test services: a relying
+  party that validates a certificate calls those, not the cluster.
+- The pods speak plain HTTP.
+
+## Behind a registry mirror
+
+Only the two repositories change, and the `helm test` pod follows the mock's:
+
+```yaml
+image:
+  repository: <mirror>/nortal/sid-mock
+  digest: sha256:<digest>
+  pullSecrets:
+    - name: <secret>
+redis:
+  image:
+    repository: <mirror>/valkey/valkey
+```
+
+## Known limits
+
+- With `config.delay` above `0s` the mock (1.3.0) keeps one event-loop thread busy for every
+  status poll that is waiting, so a few dozen open sessions take all of its CPU.
+- The mock has no health address: the probes only open its port, and `helm test` fetches the
+  user list.
+- The mock has no metrics.
+- The image starts the JVM without a heap size. Set `resources.limits.memory`; the JVM takes a
+  quarter of it unless `JAVA_TOOL_OPTIONS` in `extraEnv` says otherwise
+  (`-XX:MaxRAMPercentage=75`).
+
+## Versions
+
+- The version in the repository ends in `-SNAPSHOT`: the chart has no release and is published
+  nowhere.
+- `appVersion` is the release of the mock whose image the chart runs by default. A later image
+  is a value (`image.tag`), not a change of the chart.
+- The values are a contract. A key that is renamed or removed is named in the notes of the
+  release that does it.
+
+## Not in this chart
+
+No Ingress, no NetworkPolicy, no persistence or password for the store, no metrics, no
+autoscaling, no PodDisruptionBudget: a test tool.
+
+## Values
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| affinity | object | `{}` | Affinity of the mock's pod. |
+| config.delay | string | `"1s"` | The least time a session stays `RUNNING` before the mock completes it (`500ms`, `1s`, `2m`). The mock (1.3.0) keeps one event-loop thread busy for every status poll that waits for it: use `0s` under load. |
+| config.expiration | string | `"5m"` | How long the store keeps a session and its answer. |
+| config.override-document-number | bool | `false` | On the `/document/` addresses: answer with the document number of the request instead of accepting only numbers that end in `MOCK-Q`. The certificate keeps its own number. |
+| config.store-session-init-requests | bool | `false` | Keep the request that started a session, for `expiration`, to be read back from `/latest-request`. |
+| extraEnv | list | `[]` | Further environment variables of the mock's container, as Kubernetes `env` entries (`name` with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a Micronaut property. A name the chart sets itself is refused, and so is the Micronaut name of a `config` key. |
+| extraVolumeMounts | list | `[]` | Extra volume mounts of the mock's container. |
+| extraVolumes | list | `[]` | Extra volumes of the mock's pod. |
+| fullnameOverride | string | `""` | Replaces the whole object name (default: the release name, with the chart name appended unless it already contains it). Set it when other configuration has to name the Service. |
+| image.digest | string | `""` | Image digest (`sha256:` and 64 hexadecimal digits). When set, the reference is `repository:tag@digest` and the digest decides what runs. |
+| image.pullPolicy | string | `"IfNotPresent"` | When the kubelet pulls the image. |
+| image.pullSecrets | list | `[]` | Names of the pull secrets, as `- name: <secret>`. Used by all pods of the chart: the mock's, the store's and the `helm test` pod. |
+| image.repository | string | `"docker.io/nortal/sid-mock"` | The mock's image. Behind a registry mirror only this changes. |
+| image.tag | string | `v` + appVersion | Image tag. Empty means `v` + the chart's appVersion. `latest` is refused. |
+| nameOverride | string | `""` | Replaces the chart name in object names and labels. |
+| nodeSelector | object | `{}` | Node selector of all pods of the chart. |
+| podAnnotations | object | `{}` | Annotations of the mock's pod. |
+| podLabels | object | `{}` | Extra labels of all pods of the chart. |
+| priorityClassName | string | `""` | Priority class of the mock's pod and the store's. |
+| probes.liveness.enabled | bool | `true` | Restart the container when its port stays closed. |
+| probes.liveness.failureThreshold | int | `3` | Failed attempts before the container is restarted. |
+| probes.liveness.periodSeconds | int | `20` | Seconds between attempts. |
+| probes.liveness.timeoutSeconds | int | `2` | Seconds one attempt may take. |
+| probes.readiness.enabled | bool | `true` | Take the pod out of the Service while its port is closed. |
+| probes.readiness.failureThreshold | int | `3` | Failed attempts before the pod is not ready. |
+| probes.readiness.periodSeconds | int | `5` | Seconds between attempts. |
+| probes.readiness.timeoutSeconds | int | `2` | Seconds one attempt may take. |
+| probes.startup.enabled | bool | `true` | Hold the other probes back until the port is open once. |
+| probes.startup.failureThreshold | int | `60` | Attempts before the container is restarted. With `periodSeconds` this is the start-up budget: 120 seconds by default. The mock listens within a few seconds on an idle machine; it has not been measured on a loaded node. |
+| probes.startup.periodSeconds | int | `2` | Seconds between attempts. |
+| probes.startup.timeoutSeconds | int | `2` | Seconds one attempt may take. |
+| redis.data.sizeLimit | string | `"16Mi"` | Size limit of the `emptyDir` at `/data`, the store's working directory. Persistence is off: nothing is written there. |
+| redis.enabled | bool | `true` | Run the chart's own store: one Valkey pod and its Service, without persistence, without a password. `false`: a store of your own, named by `uri`. |
+| redis.image.digest | string | `""` | Digest of that image, as `image.digest`. |
+| redis.image.repository | string | `"docker.io/valkey/valkey"` | Image of the chart's own store. It has to be a Valkey image: the chart starts `valkey-server` and probes with `valkey-cli`. Behind a registry mirror only this changes. |
+| redis.image.tag | string | `"9.0.8-alpine"` | Tag of that image. Required unless `digest` is set; `latest` is refused. |
+| redis.maxmemory | string | `"96mb"` | Memory the store may fill with sessions, as Valkey's `maxmemory` reads it: a number and `kb`, `mb` or `gb`. One signature is two sessions of about 4 kB each; beyond this the store evicts the sessions it used least recently. Keep it below the container's memory limit. |
+| redis.resources | object | `{}` | Requests and limits of the store's container. Empty by default, as `resources`. |
+| redis.security.runAsGroup | int | `1000` | Group id of the store's process, as `runAsUser`. |
+| redis.security.runAsUser | int | `999` | User id of the store's process. The default is the `valkey` user of the Valkey image. `null` leaves the choice to the cluster. |
+| redis.uri | string | `""` | Address of a store of your own (`redis://host:6379`, `rediss://` for TLS), used when `enabled` is false; it is the mock's `REDIS_URI`. An address that holds a password does not belong in values: leave this empty and give `REDIS_URI` in `extraEnv` from a Secret (`valueFrom.secretKeyRef`). |
+| replicaCount | int | `1` | Number of mock pods, or 0 to stop the mock and the chart's own store. Sessions are in the store, so any pod answers for any session. The accounts are not: a change made through `/users` is in the memory of the pod that received it, and gone when that pod is. |
+| resources | object | `{}` | Requests and limits of the mock's container. Empty by default: the mock has not been load-tested, so the chart has no figure to offer. The image sets no heap size, so the JVM takes a quarter of the memory limit, and of the node's memory when there is no limit: set `limits.memory`, and `JAVA_TOOL_OPTIONS` in `extraEnv` for another share. |
+| security.runAsGroup | int | `10001` | Group id of the mock's process, as `runAsUser`. |
+| security.runAsUser | int | `10001` | User id of the mock's process. The image names no user and would run as root; the mock only reads its jar and its configuration, so any other id works. `null` leaves the choice to the cluster, which then has to give one that is not root. |
+| service.annotations | object | `{}` | Annotations of the Service. |
+| service.nodePort | string | `nil` | Fixed node port, used only when `type` is `NodePort`; empty lets the cluster choose. |
+| service.port | int | `6666` | Port of the Service. The container always listens on 6666. |
+| service.type | string | `"ClusterIP"` | Service type. |
+| serviceAccount.annotations | object | `{}` | Annotations of the created ServiceAccount. |
+| serviceAccount.create | bool | `true` | Create a ServiceAccount for the pods. It has no role and its token is not mounted. |
+| serviceAccount.name | string | `""` | Name of the ServiceAccount. Empty: the chart's full name when `create` is true, else `default`. |
+| terminationGracePeriodSeconds | int | `30` | Seconds between the stop signal and the kill. The mock stops at once on the signal. |
+| tests.enabled | bool | `true` | Render the `helm test` pod: it fetches the mock's user list (`/users`) through the Service. It exists only while `helm test` runs. |
+| tmp.sizeLimit | string | `"64Mi"` | Size limit of the `emptyDir` at `/tmp`, the only writable path of the mock's container. The mock (1.3.0) writes no file there. |
+| tolerations | list | `[]` | Tolerations of all pods of the chart. |
+| topologySpreadConstraints | list | `[]` | Topology spread constraints of the mock's pod. |

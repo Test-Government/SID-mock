@@ -1,0 +1,112 @@
+# Every switch moved and every pass-through filled. Not a deployment profile; the names are
+# placeholders and the figures are there to be rendered, not recommended.
+nameOverride: sid
+fullnameOverride: smart-id-mock-v2
+image:
+  repository: mirror.example.invalid/proxy/nortal/sid-mock
+  tag: v9.9.9
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: Always
+  pullSecrets:
+    - name: pull-secret
+config:
+  delay: 0s
+  expiration: 90s
+  store-session-init-requests: true
+  override-document-number: true
+extraEnv:
+  - name: JAVA_TOOL_OPTIONS
+    value: -XX:MaxRAMPercentage=75
+  - name: POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+replicaCount: 3
+service:
+  type: NodePort
+  port: 80
+  nodePort: 30666
+  annotations:
+    example.invalid/note: mock
+serviceAccount:
+  name: sid-mock-account
+  annotations:
+    example.invalid/note: mock
+probes:
+  startup:
+    periodSeconds: 1
+    timeoutSeconds: 1
+    failureThreshold: 300
+  readiness:
+    periodSeconds: 2
+    timeoutSeconds: 1
+    failureThreshold: 2
+  liveness:
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 5
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+security:
+  runAsUser: 20001
+  runAsGroup: 20001
+tmp:
+  sizeLimit: 8Mi
+terminationGracePeriodSeconds: 10
+redis:
+  enabled: true
+  image:
+    repository: mirror.example.invalid/proxy/valkey/valkey
+    tag: 9.9.9-alpine
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  maxmemory: 1gb
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 2Gi
+  security:
+    runAsUser: 20002
+    runAsGroup: 20002
+  data:
+    sizeLimit: 8Mi
+podAnnotations:
+  example.invalid/note: mock
+podLabels:
+  example.invalid/tier: test
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: example.invalid/test
+    operator: Exists
+affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 1
+        preference:
+          matchExpressions:
+            - key: example.invalid/pool
+              operator: In
+              values:
+                - test
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/component: mock
+priorityClassName: example-priority
+extraVolumes:
+  - name: extra
+    emptyDir: {}
+extraVolumeMounts:
+  - name: extra
+    mountPath: /extra
+tests:
+  enabled: true

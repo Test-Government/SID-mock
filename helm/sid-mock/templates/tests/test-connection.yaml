@@ -1,0 +1,44 @@
+{{- if .Values.tests.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ printf "%s-test" (include "sid-mock.fullname" . | trunc 58 | trimSuffix "-") }}
+  labels:
+    {{- include "sid-mock.testLabels" . | nindent 4 }}
+    {{- with .Values.podLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    helm.sh/hook: test
+    # A failed pod stays for its log until the next run.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  serviceAccountName: {{ include "sid-mock.serviceAccountName" . }}
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- with .Values.image.pullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    {{- include "sid-mock.podSecurityContext" .Values.security | nindent 4 }}
+  containers:
+    # The mock's own image, for its curl, called without a shell. The mock has no health
+    # address; its user list is the one address that answers a plain GET with 200.
+    - name: users
+      image: {{ include "sid-mock.image" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      securityContext:
+        {{- include "sid-mock.containerSecurityContext" . | nindent 8 }}
+      command: ["curl"]
+      args: ["-fsS", "-m", "10", "-o", "/dev/null", {{ printf "%s/users" (include "sid-mock.serviceUrl" .) | quote }}]
+  {{- with .Values.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.tolerations }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

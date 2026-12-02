@@ -1,0 +1,71 @@
+suite: configuration
+templates:
+  - templates/configmap.yaml
+release:
+  name: sid
+  namespace: tools
+chart:
+  version: 9.9.9
+  appVersion: 8.8.8
+tests:
+  - it: is a ConfigMap with the mock's settings at the mock's defaults
+    asserts:
+      - isKind: {of: ConfigMap}
+      - equal: {path: metadata.name, value: sid-sid-mock}
+      - equal:
+          path: data["application.yml"]
+          value: |
+            sid-mock:
+              delay: 1s
+              expiration: 5m
+              override-document-number: false
+              store-session-init-requests: false
+
+  - it: passes config through under the mock's own names
+    set:
+      config.delay: 0s
+      config.expiration: 90s
+      config.store-session-init-requests: true
+      config.override-document-number: true
+    asserts:
+      - equal:
+          path: data["application.yml"]
+          value: |
+            sid-mock:
+              delay: 0s
+              expiration: 90s
+              override-document-number: true
+              store-session-init-requests: true
+
+  - it: leaves a setting that is null to the mock
+    set:
+      config.delay: null
+    asserts:
+      - equal:
+          path: data["application.yml"]
+          value: |
+            sid-mock:
+              expiration: 5m
+              override-document-number: false
+              store-session-init-requests: false
+
+  - it: refuses a config key it does not know
+    set:
+      config.pki-url: http://pki.example.invalid:8082
+    asserts:
+      - failedTemplate:
+          errorPattern: "pki-url"
+
+  - it: refuses a duration that is none
+    set:
+      config.delay: soon
+    asserts:
+      - failedTemplate:
+          errorPattern: "config/delay"
+
+  - it: refuses a switch that is no boolean
+    set:
+      config.override-document-number: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: "config/override-document-number"

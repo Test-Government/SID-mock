@@ -1,0 +1,67 @@
+suite: service
+templates:
+  - templates/service.yaml
+release:
+  name: sid
+  namespace: tools
+chart:
+  version: 9.9.9
+  appVersion: 8.8.8
+tests:
+  - it: is a ClusterIP Service on the mock's port that selects the mock's pods only
+    asserts:
+      - isKind: {of: Service}
+      - equal: {path: metadata.name, value: sid-sid-mock}
+      - equal: {path: spec.type, value: ClusterIP}
+      - equal:
+          path: spec.ports
+          value:
+            - {name: http, port: 6666, targetPort: http, protocol: TCP}
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: sid-mock
+            app.kubernetes.io/instance: sid
+            app.kubernetes.io/component: mock
+      - notExists: {path: metadata.annotations}
+
+  - it: is named by fullnameOverride, the name a relying party is given
+    set:
+      fullnameOverride: smart-id
+    asserts:
+      - equal: {path: metadata.name, value: smart-id}
+
+  - it: takes a fixed node port for a NodePort Service
+    set:
+      service.type: NodePort
+      service.nodePort: 30666
+    asserts:
+      - equal: {path: spec.type, value: NodePort}
+      - equal: {path: "spec.ports[0].nodePort", value: 30666}
+
+  - it: sets a node port only for a NodePort Service
+    set:
+      service.nodePort: 30666
+    asserts:
+      - notExists: {path: "spec.ports[0].nodePort"}
+
+  - it: takes another Service port and keeps the container's
+    set:
+      service.port: 80
+    asserts:
+      - equal: {path: "spec.ports[0].port", value: 80}
+      - equal: {path: "spec.ports[0].targetPort", value: http}
+
+  - it: refuses a Service port that is no port
+    set:
+      service.port: 70000
+    asserts:
+      - failedTemplate:
+          errorPattern: "service/port"
+
+  - it: carries annotations
+    set:
+      service.annotations:
+        example.invalid/note: mock
+    asserts:
+      - equal: {path: 'metadata.annotations["example.invalid/note"]', value: mock}

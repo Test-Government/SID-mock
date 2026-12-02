@@ -1,0 +1,18 @@
+{{- if .Values.redis.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "sid-mock.redisName" . }}
+  labels:
+    {{- include "sid-mock.labels" (dict "root" . "component" "redis") | nindent 4 }}
+spec:
+  # Inside the cluster only, whatever service.type is: the store has no password.
+  type: ClusterIP
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+      protocol: TCP
+  selector:
+    {{- include "sid-mock.selectorLabels" (dict "root" . "component" "redis") | nindent 4 }}
+{{- end }}

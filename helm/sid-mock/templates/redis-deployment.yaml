@@ -1,0 +1,91 @@
+{{- if .Values.redis.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sid-mock.redisName" . }}
+  labels:
+    {{- include "sid-mock.labels" (dict "root" . "component" "redis") | nindent 4 }}
+spec:
+  # One store. A second pod would be a second, empty one behind the same Service, so the old
+  # pod goes first.
+  replicas: {{ min 1 (int .Values.replicaCount) }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "sid-mock.selectorLabels" (dict "root" . "component" "redis") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sid-mock.selectorLabels" (dict "root" . "component" "redis") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "sid-mock.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- include "sid-mock.podSecurityContext" .Values.redis.security | nindent 8 }}
+      containers:
+        - name: redis
+          image: {{ include "sid-mock.redisImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "sid-mock.containerSecurityContext" . | nindent 12 }}
+          # Memory only: sessions live for config.expiration and nothing needs them after a
+          # restart. Beyond maxmemory the sessions used least recently go first (every key the
+          # mock writes has an expiry).
+          command: ["valkey-server"]
+          args:
+            - --port
+            - "6379"
+            - --maxmemory
+            - {{ .Values.redis.maxmemory | quote }}
+            - --maxmemory-policy
+            - volatile-lru
+            - --appendonly
+            - "no"
+            - --save
+            - ""
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            periodSeconds: 20
+            timeoutSeconds: 2
+          {{- with .Values.redis.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.redis.data.sizeLimit }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

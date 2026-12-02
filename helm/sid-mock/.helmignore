@@ -1,0 +1,15 @@
+# Kept out of the chart package. A leading slash anchors a pattern to the chart's root:
+# templates/tests/ (the helm test hook) is part of the package, /tests/ (unit tests) is not.
+/ci/
+/tests/
+/README.md.gotmpl
+.DS_Store
+.git/
+.gitignore
+*.swp
+*.bak
+*.tmp
+*.orig
+*~
+.idea/
+.vscode/

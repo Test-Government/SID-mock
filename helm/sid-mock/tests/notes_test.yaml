@@ -1,0 +1,46 @@
+suite: install notes
+templates:
+  - templates/NOTES.txt
+release:
+  name: sid
+  namespace: tools
+chart:
+  version: 9.9.9
+  appVersion: 8.8.8
+tests:
+  - it: prints the image, the address of the API and what the port leaves open
+    asserts:
+      - matchRegexRaw: {pattern: "runs as docker.io/nortal/sid-mock:v8.8.8"}
+      - matchRegexRaw: {pattern: "http://sid-sid-mock.tools.svc:6666/smart-id-rp/v2/"}
+      - matchRegexRaw: {pattern: "without authentication"}
+      - matchRegexRaw: {pattern: "helm test sid --namespace tools"}
+
+  - it: follows the Service's name and port
+    set:
+      fullnameOverride: smart-id
+      service.port: 80
+    asserts:
+      - matchRegexRaw: {pattern: "http://smart-id.tools.svc:80/smart-id-rp/v2/"}
+
+  - it: says that the chart's own store forgets
+    asserts:
+      - matchRegexRaw: {pattern: "chart's own store \\(sid-sid-mock-redis\\)"}
+
+  - it: does not say so with a store of one's own
+    set:
+      redis.enabled: false
+      redis.uri: redis://valkey.example.invalid:6379
+    asserts:
+      - notMatchRegexRaw: {pattern: "chart's own store"}
+
+  - it: warns when nothing runs
+    set:
+      replicaCount: 0
+    asserts:
+      - matchRegexRaw: {pattern: "WARNING: replicaCount is 0"}
+
+  - it: leaves the helm test line out when tests are off
+    set:
+      tests.enabled: false
+    asserts:
+      - notMatchRegexRaw: {pattern: "helm test"}

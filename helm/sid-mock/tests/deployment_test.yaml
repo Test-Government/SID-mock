@@ -1,0 +1,435 @@
+suite: deployment
+templates:
+  - templates/deployment.yaml
+release:
+  name: sid
+  namespace: tools
+# A fixed version: the cases test the templates, not the release they are in.
+chart:
+  version: 9.9.9
+  appVersion: 8.8.8
+tests:
+  - it: is one Deployment named after the release and the chart
+    asserts:
+      - hasDocuments: {count: 1}
+      - isKind: {of: Deployment}
+      - equal: {path: metadata.name, value: sid-sid-mock}
+      - equal: {path: 'metadata.labels["helm.sh/chart"]', value: sid-mock-9.9.9}
+      - equal: {path: 'metadata.labels["app.kubernetes.io/version"]', value: 8.8.8}
+      - equal: {path: 'metadata.labels["app.kubernetes.io/component"]', value: mock}
+
+  - it: takes fullnameOverride as the whole name
+    set:
+      fullnameOverride: smart-id
+    asserts:
+      - equal: {path: metadata.name, value: smart-id}
+
+  - it: takes nameOverride into the name and the selector
+    set:
+      nameOverride: smartid
+    asserts:
+      - equal: {path: metadata.name, value: sid-smartid}
+      - equal: {path: 'spec.selector.matchLabels["app.kubernetes.io/name"]', value: smartid}
+
+  - it: selects the mock's pods and not the store's
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: sid-mock
+            app.kubernetes.io/instance: sid
+            app.kubernetes.io/component: mock
+
+  # --- replicas
+
+  - it: runs one pod by default
+    asserts:
+      - equal: {path: spec.replicas, value: 1}
+
+  - it: runs several pods
+    set:
+      replicaCount: 3
+    asserts:
+      - equal: {path: spec.replicas, value: 3}
+
+  - it: can be stopped with zero replicas
+    set:
+      replicaCount: 0
+    asserts:
+      - equal: {path: spec.replicas, value: 0}
+
+  # --- image
+
+  - it: runs the image tagged v + appVersion
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/nortal/sid-mock:v8.8.8
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: IfNotPresent}
+      - notExists: {path: spec.template.spec.imagePullSecrets}
+
+  - it: takes a tag as it is written
+    set:
+      image.tag: v1.2.3
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/nortal/sid-mock:v1.2.3
+
+  - it: appends a digest to the tag
+    set:
+      image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: docker.io/nortal/sid-mock:v8.8.8@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+  - it: refuses the tag latest
+    set:
+      image.tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "image/tag"
+
+  - it: refuses a digest that is none
+    set:
+      image.digest: sha256:abc
+    asserts:
+      - failedTemplate:
+          errorPattern: "image/digest"
+
+  - it: takes a mirror's repository, pull policy and pull secrets
+    set:
+      image.repository: mirror.example.invalid/nortal/sid-mock
+      image.pullPolicy: Always
+      image.pullSecrets:
+        - name: pull-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: mirror.example.invalid/nortal/sid-mock:v8.8.8
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Always}
+      - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: pull-secret}]}
+
+  # --- environment
+
+  - it: points the mock at its configuration file and at the chart's own store
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: MOCK_CONFIGURATION_PATH, value: /conf/application.yml}
+            - {name: REDIS_URI, value: "redis://sid-sid-mock-redis:6379"}
+
+  - it: points the mock at a store of one's own
+    set:
+      redis.enabled: false
+      redis.uri: redis://valkey.example.invalid:6379
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: REDIS_URI, value: "redis://valkey.example.invalid:6379"}
+
+  - it: refuses to render without any store
+    set:
+      redis.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "redis.uri is required when redis.enabled is false"
+
+  - it: refuses a store address that carries a password
+    set:
+      redis.enabled: false
+      redis.uri: redis://:secret@valkey.example.invalid:6379
+    asserts:
+      - failedTemplate:
+          errorPattern: "redis/uri"
+
+  - it: takes the store's address from a Secret through extraEnv, and sets none itself
+    set:
+      redis.enabled: false
+      extraEnv:
+        - name: REDIS_URI
+          valueFrom:
+            secretKeyRef:
+              name: store
+              key: uri
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: MOCK_CONFIGURATION_PATH, value: /conf/application.yml}
+            - name: REDIS_URI
+              valueFrom:
+                secretKeyRef:
+                  name: store
+                  key: uri
+
+  - it: appends extraEnv as written
+    set:
+      extraEnv:
+        - name: JAVA_TOOL_OPTIONS
+          value: -XX:MaxRAMPercentage=75
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+    asserts:
+      - lengthEqual: {path: "spec.template.spec.containers[0].env", count: 4}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=75"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+
+  - it: refuses an extraEnv entry for a variable the chart sets
+    set:
+      extraEnv:
+        - name: MOCK_CONFIGURATION_PATH
+          value: /elsewhere/application.yml
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv must not set MOCK_CONFIGURATION_PATH"
+
+  - it: refuses an extraEnv entry for the address of the chart's own store
+    set:
+      extraEnv:
+        - name: REDIS_URI
+          value: redis://elsewhere:6379
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv must not set REDIS_URI: that variable is set by the chart"
+
+  - it: refuses an extraEnv entry for the store's address when redis.uri gives it
+    set:
+      redis.enabled: false
+      redis.uri: redis://valkey.example.invalid:6379
+      extraEnv:
+        - name: REDIS_URI
+          value: redis://elsewhere:6379
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv must not set REDIS_URI: that variable is set by redis.uri"
+
+  - it: refuses an extraEnv entry that moves the port
+    set:
+      extraEnv:
+        - name: MICRONAUT_SERVER_PORT
+          value: "8080"
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv must not set MICRONAUT_SERVER_PORT"
+
+  - it: refuses an extraEnv entry for a setting of config, set or not
+    set:
+      config.delay: null
+      extraEnv:
+        - name: SID_MOCK_DELAY
+          value: 0s
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv must not set SID_MOCK_DELAY: that variable is set by config.delay"
+
+  - it: refuses an extraEnv entry for a setting of config with a hyphen in its name
+    set:
+      extraEnv:
+        - name: SID_MOCK_OVERRIDE_DOCUMENT_NUMBER
+          value: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: "set by config.override-document-number"
+
+  - it: has the checksum of the default config by default
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: f913655e69efefdd30ac7a691158aa58847eec2b6567dddc9a5e613f200b8c3e
+
+  - it: replaces the pods when config changes
+    set:
+      config.delay: 0s
+    asserts:
+      - notEqual:
+          path: spec.template.metadata.annotations["checksum/config"]
+          value: f913655e69efefdd30ac7a691158aa58847eec2b6567dddc9a5e613f200b8c3e
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/config"]
+          pattern: "^[a-f0-9]{64}$"
+
+  # --- port and probes
+
+  - it: opens the mock's port
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - {name: http, containerPort: 6666, protocol: TCP}
+
+  - it: probes by opening the port, with a start-up budget of 120 seconds
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            tcpSocket: {port: http}
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 60
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            tcpSocket: {port: http}
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+
+  - it: leaves out a probe that is switched off
+    set:
+      probes.startup.enabled: false
+      probes.liveness.enabled: false
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].startupProbe"}
+      - notExists: {path: "spec.template.spec.containers[0].livenessProbe"}
+      - exists: {path: "spec.template.spec.containers[0].readinessProbe"}
+
+  # --- security
+
+  - it: meets the restricted profile as a user that is not root
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: {drop: [ALL]}
+      - lengthEqual: {path: spec.template.spec.containers, count: 1}
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.enableServiceLinks, value: false}
+
+  - it: leaves the ids to the cluster when they are null, and nothing else
+    set:
+      security.runAsUser: null
+      security.runAsGroup: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile: {type: RuntimeDefault}
+
+  - it: refuses root
+    set:
+      security.runAsUser: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "runAsUser"
+
+  # --- volumes
+
+  - it: mounts the configuration read-only and /tmp as a size-limited emptyDir
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: conf, mountPath: /conf, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: conf
+              configMap: {name: sid-sid-mock}
+            - name: tmp
+              emptyDir: {sizeLimit: 64Mi}
+
+  - it: takes another size limit for /tmp
+    set:
+      tmp.sizeLimit: 8Mi
+    asserts:
+      - equal: {path: "spec.template.spec.volumes[1].emptyDir.sizeLimit", value: 8Mi}
+
+  - it: appends extra volumes and mounts
+    set:
+      extraVolumes:
+        - name: extra
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: extra
+          mountPath: /extra
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: extra, emptyDir: {}}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: extra, mountPath: /extra}
+
+  # --- pass-throughs
+
+  - it: sets no resources or placement by default
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].resources"}
+      - notExists: {path: spec.template.spec.nodeSelector}
+      - notExists: {path: spec.template.spec.tolerations}
+      - notExists: {path: spec.template.spec.affinity}
+      - notExists: {path: spec.template.spec.topologySpreadConstraints}
+      - notExists: {path: spec.template.spec.priorityClassName}
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 30}
+
+  - it: passes resources, annotations, labels and placement through
+    set:
+      resources:
+        limits:
+          memory: 512Mi
+      podAnnotations:
+        example.invalid/note: mock
+      podLabels:
+        example.invalid/tier: test
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - key: example.invalid/test
+          operator: Exists
+      affinity:
+        nodeAffinity: {}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+      priorityClassName: example-priority
+      terminationGracePeriodSeconds: 5
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].resources.limits.memory", value: 512Mi}
+      - equal: {path: 'spec.template.metadata.annotations["example.invalid/note"]', value: mock}
+      - equal: {path: 'spec.template.metadata.labels["example.invalid/tier"]', value: test}
+      - equal: {path: 'spec.template.spec.nodeSelector["kubernetes.io/os"]', value: linux}
+      - equal: {path: "spec.template.spec.tolerations[0].key", value: example.invalid/test}
+      - exists: {path: spec.template.spec.affinity.nodeAffinity}
+      - equal: {path: "spec.template.spec.topologySpreadConstraints[0].maxSkew", value: 1}
+      - equal: {path: spec.template.spec.priorityClassName, value: example-priority}
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 5}
+
+  - it: refuses a value the chart does not have
+    set:
+      ingress.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "ingress"

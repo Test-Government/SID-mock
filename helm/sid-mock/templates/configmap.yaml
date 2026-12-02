@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sid-mock.fullname" . }}
+  labels:
+    {{- include "sid-mock.labels" (dict "root" . "component" "mock") | nindent 4 }}
+data:
+  # The file the image's entry point gives to Micronaut (MOCK_CONFIGURATION_PATH). It is read on
+  # top of the configuration in the jar: a key that is not here keeps the mock's default.
+  application.yml: |
+    sid-mock:
+      {{- toYaml .Values.config | nindent 6 }}

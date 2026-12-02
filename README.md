@@ -31,6 +31,11 @@ docker compose up
 docker compose up sid-mock-service 
 ```
 
+### On Kubernetes
+[`helm/sid-mock`](helm/sid-mock/README.md) is a Helm chart of the image: the mock, its configuration and a small
+Valkey as its session store, all as pods that meet the Pod Security "restricted" profile. It is not published:
+install it from a checkout.
+
 ## MockData (Users)
 Predefined accounts list should mostly match [SID DEMO test accounts list](https://github.com/SK-EID/smart-id-documentation/wiki/Environment-technical-parameters#accounts).
 
@@ -107,6 +112,16 @@ For this, there are the following endpoints:
     ```
     docker run -p 6379:6379 redis 
     ```
+### Checks that need no Docker
+```
+devbox run ci
+```
+[Devbox](https://www.jetify.com/devbox) brings the tools (`devbox.json`) and `scripts/ci.sh` is the gate:
+shellcheck, hadolint, actionlint and `scripts/chart.sh`, which lints, renders, validates and unit-tests
+`helm/sid-mock` and holds it to the mock (the port, the configuration keys and their defaults, the image's
+name). `helm/sid-mock/README.md` is written by helm-docs from `README.md.gotmpl` and `values.yaml`: change
+those and commit what the gate regenerates. The mock's own tests are `./gradlew test` and need Docker.
+
 ### Continuous building during development
 ```
 ./gradlew run -t

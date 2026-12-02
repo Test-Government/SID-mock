@@ -1,0 +1,9 @@
+# chart-testing: `ct lint --config helm/sid-mock/ci/ct.yaml --charts helm/sid-mock` from the
+# repository root. It lints the chart once per ci/*-values.yaml. Maintainers are not looked up
+# on a code host, and the chart's version is not compared with the target branch.
+target-branch: master
+chart-dirs:
+  - helm
+validate-maintainers: false
+check-version-increment: false
+helm-lint-extra-args: --strict
