@@ -18,6 +18,8 @@ Built Docker images are pushed to [Docker Hub](https://hub.docker.com/repository
 * **Session status**
   * GET /smart-id-rp/v2/session/{sessionId}
 
+The mock's own metrics are at `GET /prometheus`, see [Metrics](#metrics).
+
 ## Usage
 ### Requirements
 * Docker
@@ -126,6 +128,26 @@ For this, there are the following endpoints:
 |--------|---------------------------------|
 | GET    | Reset users to predefined list. |
 
+
+## Metrics
+`GET /prometheus` on the mock's port answers in the Prometheus text format, without authentication, in every
+image; there is no setting for it. (`GET /health` answers too, with Micronaut's view of the process and the
+store.) The names and labels below are the ones the Test-Government mocks share, so
+that one dashboard reads all of them.
+
+| metric | type | what it says |
+|---|---|---|
+| `http_server_requests_seconds` | histogram | Requests the mock has answered, with labels `method`, `uri` and `status` (and Micronaut's `exception`). `uri` is the route, such as `/smart-id-rp/v2/session/{sessionId}`, never the address that was asked for; every 404, an unknown session's included, is under `uri="NOT_FOUND"`. A status poll's wait is part of its time. |
+| `mock_sessions_live` | gauge | Sessions the store holds: the keys of its database (one `DBSIZE` per scrape), so sessions that have completed but not yet expired (`sid-mock.expiration`) count, the kept requests of `sid-mock.store-session-init-requests` count, and so does whatever else is in a store that is shared. No value while the store does not answer within a second. |
+| `mock_status_polls_open` | gauge | Status polls this process is holding on its timer, waiting for their session's delay or their own `timeoutMs`. |
+| `mock_pki_requests_seconds` | histogram | Requests the mock has made to ee-eid-test-pki (`sid-mock.pki-url`), with labels `operation` (`fetch` of a PKCS#12, `issue` of an identity) and `outcome`: `success`, `timeout` (the mock gave up: 5 seconds to connect, 60 for the answer) or `error` (any other failure or unexpected status). The PKI's 404 to a `fetch`, its "not issued yet", is a `success`. Absent until the first such request. |
+| `process_cpu_seconds_total` | counter | CPU time of the process. |
+| `process_resident_memory_bytes` | gauge | Resident memory of the process (Linux). |
+
+Both histograms have the buckets 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30 and 60 seconds.
+Beside these, Micrometer's own: the JVM (`jvm_memory_*`, `jvm_gc_pause_seconds`, `jvm_threads_*`), the
+executors (`executor_*`), the store's commands as the mock sees them (`lettuce_command_*`, count, sum and
+maximum per command) and `logback_events_total`.
 
 ## Development
 ### Requirements

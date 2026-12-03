@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import ee.sk.smartid.AuthenticationResponseValidator;
 import ee.test_gov.sid.mock.config.SidMockProperties;
+import ee.test_gov.sid.mock.metrics.MockMetrics;
 import io.lettuce.core.api.StatefulRedisConnection;
 import jakarta.inject.Singleton;
 import javassist.NotFoundException;
@@ -31,6 +32,8 @@ public class DataProvider {
     public final SidMockProperties sidMockProperties;
 
     private final PkiCertificateProvider pkiCertificateProvider;
+
+    private final MockMetrics metrics;
 
     public static PrivateKey privateKey;
 
@@ -186,8 +189,11 @@ public class DataProvider {
             if (waitMs <= 0) {
                 return CompletableFuture.completedFuture(answer);
             }
-            return CompletableFuture.supplyAsync(() -> answer,
-                    CompletableFuture.delayedExecutor(waitMs, TimeUnit.MILLISECONDS, Runnable::run));
+            metrics.statusPollOpened();
+            return CompletableFuture.supplyAsync(() -> {
+                metrics.statusPollClosed();
+                return answer;
+            }, CompletableFuture.delayedExecutor(waitMs, TimeUnit.MILLISECONDS, Runnable::run));
         } catch (JsonProcessingException e) {
             throw new Exception("Unable to parse stored response", e);
         }

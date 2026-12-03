@@ -4,6 +4,9 @@ import com.sun.net.httpserver.HttpServer
 import ee.test_gov.sid.mock.config.SidMockProperties
 import ee.test_gov.sid.mock.data.DataProvider
 import ee.test_gov.sid.mock.data.PkiCertificateProvider
+import ee.test_gov.sid.mock.metrics.MockMetrics
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import spock.lang.Shared
 import spock.lang.Specification
 
@@ -183,8 +186,47 @@ class PkiCertificateProviderSpec extends Specification {
         e.message.contains("HTTP 400")
     }
 
-    private static PkiCertificateProvider provider(String pkiUrl) {
+    def "times every request to the PKI by operation and outcome"() {
+        given:
+        PkiCertificateProvider provider = provider("http://localhost:${pki.address.port}")
+
+        when: "an identity is issued"
+        provider.getLeaf("PNOEE-30303039914", DataProvider.SessionType.SIGNING)
+
+        then: "two fetches, the first of them the PKI's 404, and one issue"
+        pkiRequests("fetch", "success") == 2
+        pkiRequests("issue", "success") == 1
+
+        when: "the PKI refuses to issue"
+        try {
+            provider.getLeaf("PNOBB-0303039903", DataProvider.SessionType.SIGNING)
+        } catch (IllegalStateException ignored) {
+        }
+
+        then:
+        pkiRequests("fetch", "success") == 3
+        pkiRequests("issue", "error") == 1
+
+        when: "the PKI is gone"
+        pki.stop(0)
+        try {
+            provider.getLeaf("PNOEE-30303039903", DataProvider.SessionType.SIGNING)
+        } catch (IllegalStateException ignored) {
+        }
+
+        then:
+        pkiRequests("fetch", "error") == 1
+    }
+
+    MeterRegistry registry = new SimpleMeterRegistry()
+
+    private long pkiRequests(String operation, String outcome) {
+        registry.find(MockMetrics.PKI_REQUESTS).tags("operation", operation, "outcome", outcome).timer()?.count() ?: 0
+    }
+
+    private PkiCertificateProvider provider(String pkiUrl) {
         return new PkiCertificateProvider(
-                new SidMockProperties(Duration.ZERO, Duration.ofMinutes(1), false, false, pkiUrl))
+                new SidMockProperties(Duration.ZERO, Duration.ofMinutes(1), false, false, pkiUrl),
+                new MockMetrics(registry, null))
     }
 }

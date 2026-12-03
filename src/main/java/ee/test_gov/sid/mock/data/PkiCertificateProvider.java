@@ -1,6 +1,7 @@
 package ee.test_gov.sid.mock.data;
 
 import ee.test_gov.sid.mock.config.SidMockProperties;
+import ee.test_gov.sid.mock.metrics.MockMetrics;
 import jakarta.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
 
@@ -10,6 +11,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.PrivateKey;
@@ -32,6 +34,8 @@ import java.util.regex.Pattern;
 public class PkiCertificateProvider {
     private static final String ISSUING_CA = "community-eidq2024e";
     private static final String P12_PASSWORD = "test";
+    private static final String FETCH = "fetch";
+    private static final String ISSUE = "issue";
     private static final Pattern IDENTIFIER = Pattern.compile("^PNO(?<country>[A-Z]{2})-(?<code>.+)$");
 
     public record Leaf(String certificate, PrivateKey privateKey) {
@@ -46,7 +50,10 @@ public class PkiCertificateProvider {
     private final Map<String, Leaf> leaves = new ConcurrentHashMap<>();
     private final Map<String, Object> identityLocks = new ConcurrentHashMap<>();
 
-    public PkiCertificateProvider(SidMockProperties sidMockProperties) {
+    private final MockMetrics metrics;
+
+    public PkiCertificateProvider(SidMockProperties sidMockProperties, MockMetrics metrics) {
+        this.metrics = metrics;
         String pkiUrl = sidMockProperties.pkiUrl();
         this.baseUrl = pkiUrl == null || pkiUrl.isBlank() ? null : pkiUrl.replaceAll("/+$", "");
         if (isEnabled()) {
@@ -82,10 +89,10 @@ public class PkiCertificateProvider {
             String p12Uri = baseUrl + "/cas/" + ISSUING_CA + "/leaves/" + code + "/" + type + ".p12?password="
                     + P12_PASSWORD + "&country=" + country;
             HttpRequest get = HttpRequest.newBuilder(URI.create(p12Uri)).timeout(REQUEST_TIMEOUT).GET().build();
-            HttpResponse<byte[]> p12 = send(get);
+            HttpResponse<byte[]> p12 = send(get, FETCH);
             if (p12.statusCode() == 404) {
                 issue(country, code);
-                p12 = send(get);
+                p12 = send(get, FETCH);
             }
             if (p12.statusCode() != 200) {
                 throw new IllegalStateException("ee-eid-test-pki answered HTTP " + p12.statusCode() + " for the "
@@ -107,21 +114,36 @@ public class PkiCertificateProvider {
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
-        int status = send(request).statusCode();
+        int status = send(request, ISSUE).statusCode();
         if (status != 201 && status != 200) {
             throw new IllegalStateException("ee-eid-test-pki answered HTTP " + status + " to issuing PNO"
                     + country + "-" + code);
         }
     }
 
-    private HttpResponse<byte[]> send(HttpRequest request) {
+    // Every request to the PKI is timed, under the operation it performs and how it ended: "success" is an
+    // answer the mock goes on with (for a fetch also 404, the PKI's "not issued yet"), "timeout" a request
+    // that ran into CONNECT_TIMEOUT or REQUEST_TIMEOUT, "error" any other answer or failure.
+    private HttpResponse<byte[]> send(HttpRequest request, String operation) {
+        long start = System.nanoTime();
+        String outcome = "error";
         try {
-            return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            int status = response.statusCode();
+            if (status == 200 || (status == 201 && operation.equals(ISSUE)) || (status == 404 && operation.equals(FETCH))) {
+                outcome = "success";
+            }
+            return response;
+        } catch (HttpTimeoutException e) {
+            outcome = "timeout";
+            throw new IllegalStateException("ee-eid-test-pki request timed out: " + request.uri(), e);
         } catch (IOException e) {
             throw new IllegalStateException("ee-eid-test-pki request failed: " + request.uri(), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("ee-eid-test-pki request interrupted: " + request.uri(), e);
+        } finally {
+            metrics.pkiRequest(operation, outcome, System.nanoTime() - start);
         }
     }
 

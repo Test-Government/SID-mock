@@ -3,6 +3,20 @@ micronaut:
     name: sidMock
   server:
     port: 6666
+  metrics:
+    enabled: true
+    export:
+      prometheus:
+        enabled: true
+        descriptions: true
+        step: PT15S
+# The metrics: GET /prometheus, in Prometheus text format, open to anyone who reaches the port. Micronaut's
+# other management endpoints keep their defaults: /health and /info answer, the rest ask for a login that
+# the mock does not have.
+endpoints:
+  prometheus:
+    enabled: true
+    sensitive: false
 netty:
   default:
     allocator:
