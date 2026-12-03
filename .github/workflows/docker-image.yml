@@ -44,7 +44,7 @@ jobs:
     # dry_run: the version is worked out here and the tag is made by the release step.
     - name: Work out the next version
       id: tag_version
-      uses: mathieudutour/github-tag-action@v6.1
+      uses: mathieudutour/github-tag-action@fcfbdceb3093f6d85a3b194740f8c6cec632f4e2 # v6.1
       with:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         dry_run: true
@@ -88,7 +88,7 @@ jobs:
       run: devbox run -- sh scripts/chart-publish.sh
 
     - name: Create the tag and a GitHub release
-      uses: ncipollo/release-action@v1
+      uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
       with:
         tag: ${{ steps.tag_version.outputs.new_tag }}
         commit: ${{ github.sha }}
@@ -97,7 +97,7 @@ jobs:
           ${{ steps.tag_version.outputs.changelog }}
 
           Image: `ghcr.io/test-government/sid-mock:${{ steps.tag_version.outputs.new_version }}@${{ steps.build.outputs.digest }}`
-          (also `docker.io/nortal/sid-mock:${{ steps.tag_version.outputs.new_tag }}`, the same digest)
+          Docker Hub: `docker.io/nortal/sid-mock:${{ steps.tag_version.outputs.new_tag }}` is a copy of that digest, made after this release is created. If it cannot be pulled, the copy failed: use the image above.
           Chart: `oci://ghcr.io/test-government/charts/sid-mock`, version `${{ steps.tag_version.outputs.new_version }}`
 
     - name: Log in to Docker Hub
@@ -109,6 +109,6 @@ jobs:
     # A copy of what was pushed above, not a second build: the digest is the same in both places.
     - name: Copy the image to Docker Hub
       env:
-        SOURCE: ghcr.io/test-government/sid-mock:${{ steps.tag_version.outputs.new_version }}@${{ steps.build.outputs.digest }}
+        SOURCE: ghcr.io/test-government/sid-mock@${{ steps.build.outputs.digest }}
         NEW_TAG: ${{ steps.tag_version.outputs.new_tag }}
       run: docker buildx imagetools create --tag "nortal/sid-mock:$NEW_TAG" --tag nortal/sid-mock:latest "$SOURCE"
