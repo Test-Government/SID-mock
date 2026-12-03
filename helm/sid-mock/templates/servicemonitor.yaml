@@ -1,0 +1,25 @@
+{{- if .Values.metrics.serviceMonitor.enabled }}
+# For the Prometheus Operator: the mock's Service, scraped at /prometheus on the mock's port.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "sid-mock.fullname" . }}
+  labels:
+    {{- include "sid-mock.labels" (dict "root" . "component" "mock") | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "sid-mock.selectorLabels" (dict "root" . "component" "mock") | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /prometheus
+      {{- with .Values.metrics.serviceMonitor.interval }}
+      interval: {{ . }}
+      {{- end }}
+      {{- with .Values.metrics.serviceMonitor.scrapeTimeout }}
+      scrapeTimeout: {{ . }}
+      {{- end }}
+{{- end }}

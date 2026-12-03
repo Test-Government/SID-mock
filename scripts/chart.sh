@@ -77,7 +77,12 @@ tr '\n' ' ' < src/main/resources/application.yml | grep -q 'redis:   uri: ' \
 for path in /conf /tmp; do
     grep -q "mountPath: $path\$" "$chart/templates/deployment.yaml" || fail "the Deployment mounts nothing at $path"
 done
-printf '6666, MOCK_CONFIGURATION_PATH, REDIS_URI, /conf /tmp\n'
+# The metrics: the endpoint the mock opens against the path the chart hands to a Prometheus.
+tr '\n' ' ' < src/main/resources/application.yml | grep -q 'endpoints:.*  prometheus:     enabled: true     sensitive: false' \
+    || fail "application.yml does not open the prometheus endpoint to a scrape without a login"
+grep -q '^      path: /prometheus$' "$chart/templates/servicemonitor.yaml" || fail "the ServiceMonitor does not scrape /prometheus"
+grep -q '^        prometheus.io/path: /prometheus$' "$chart/templates/deployment.yaml" || fail "the pod annotations do not name /prometheus"
+printf '6666, MOCK_CONFIGURATION_PATH, REDIS_URI, /conf /tmp, /prometheus\n'
 
 step "config holds the mock's settings with the mock's defaults"
 # The sid-mock block of application.yml against config in values.yaml, key by key and value by
@@ -123,17 +128,19 @@ for kube in $kube_versions; do
         step "helm template | kubeconform -strict, $variant, Kubernetes $kube"
         helm template gate "$chart" --namespace gate --kube-version "$kube" -f "$chart/ci/$variant-values.yaml" \
             > build/chart/rendered.yaml
-        kubeconform -strict -summary -kubernetes-version "$kube" -cache build/chart/schemas build/chart/rendered.yaml
+        # A ServiceMonitor is the Prometheus Operator's, not the Kubernetes API's: there is no schema
+        # for it here, and helm/sid-mock/tests/servicemonitor_test.yaml holds its whole spec.
+        kubeconform -strict -summary -skip ServiceMonitor -kubernetes-version "$kube" -cache build/chart/schemas build/chart/rendered.yaml
         sed -n 's/^kind: //p' build/chart/rendered.yaml >> build/chart/kinds.txt
     done
 done
 
-step "the chart renders a ConfigMap, Deployments, Services, a ServiceAccount, the helm test Pod and no other kind"
+step "the chart renders a ConfigMap, Deployments, Services, a ServiceAccount, a ServiceMonitor, the helm test Pod and no other kind"
 # Every variant taken together. A Secret, a claim or an object of a custom resource type fails
 # here until this line names it, and the chart's README with it.
 kinds=$(sort -u build/chart/kinds.txt | tr '\n' ' ')
-[ "$kinds" = "ConfigMap Deployment Pod Service ServiceAccount " ] \
-    || fail "the variants render the kinds '$kinds', not 'ConfigMap Deployment Pod Service ServiceAccount '"
+[ "$kinds" = "ConfigMap Deployment Pod Service ServiceAccount ServiceMonitor " ] \
+    || fail "the variants render the kinds '$kinds', not 'ConfigMap Deployment Pod Service ServiceAccount ServiceMonitor '"
 printf '%s\n' "$kinds"
 
 step "helm unittest"
@@ -161,7 +168,7 @@ if grep -E '^sid-mock/(ci|tests)/|gotmpl' build/chart/package/files.txt; then
     fail "the package contains files .helmignore should keep out"
 fi
 for file in Chart.yaml values.yaml values.schema.json README.md templates/deployment.yaml templates/service.yaml \
-    templates/configmap.yaml templates/redis-deployment.yaml templates/redis-service.yaml templates/tests/test-connection.yaml; do
+    templates/configmap.yaml templates/redis-deployment.yaml templates/redis-service.yaml templates/servicemonitor.yaml templates/tests/test-connection.yaml; do
     grep -qx "sid-mock/$file" build/chart/package/files.txt || fail "the package lacks $file"
 done
 cat build/chart/package/files.txt

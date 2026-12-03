@@ -4,7 +4,7 @@ Chart version {{ template "chart.version" . }}, for SID-mock {{ template "chart.
 
 [SID-mock](https://github.com/Test-Government/SID-mock), a mock of the Smart-ID relying party
 API v2, on Kubernetes: a Deployment and a Service for the mock, its configuration as a
-ConfigMap, a ServiceAccount, and one Valkey pod with its Service as the store the mock keeps
+ConfigMap, a ServiceAccount, on request a ServiceMonitor, and one Valkey pod with its Service as the store the mock keeps
 its sessions in. A test tool: maintained on a best-effort basis, no support promise, never for
 production.
 
@@ -34,7 +34,7 @@ The relying party's Smart-ID address is then
 
 | Service port | Name | What |
 |---|---|---|
-| 6666 | `http` | the Smart-ID relying party API v2 (`/smart-id-rp/v2/`), the accounts (`/users`), the last requests (`/latest-request`) |
+| 6666 | `http` | the Smart-ID relying party API v2 (`/smart-id-rp/v2/`), the accounts (`/users`), the last requests (`/latest-request`), the metrics (`/prometheus`) |
 
 What the mock answers, and to which accounts, is described in the
 [README of the repository](https://github.com/Test-Government/SID-mock#readme).
@@ -102,6 +102,37 @@ config:
   when tests change accounts.
 - **`replicaCount: 0`** stops the mock and the chart's own store.
 
+## Metrics
+
+The mock serves its own metrics at `/prometheus` on port 6666, in the Prometheus text format
+and without authentication, whatever the values say. The chart only tells a Prometheus where:
+
+```yaml
+metrics:
+  serviceMonitor:
+    enabled: true        # with the Prometheus Operator; its CRD has to be installed
+    labels:
+      release: <the label your Prometheus selects ServiceMonitors by>
+  podAnnotations:
+    enabled: true        # without it: prometheus.io/scrape, /port and /path on the pod
+```
+
+Both are off by default. The names and labels are the ones the Test-Government mocks share:
+
+| Metric | What |
+|---|---|
+| `http_server_requests_seconds` | histogram of the requests answered, by `method`, `uri` (the route, such as `/smart-id-rp/v2/session/{sessionId}`) and `status`; a status poll's wait is in its time |
+| `mock_sessions_live` | sessions the store holds (the keys of its database), completed ones included until they expire |
+| `mock_status_polls_open` | status polls a pod is holding open |
+| `mock_pki_requests_seconds` | histogram of the requests to the test PKI (`config.pki-url`), by `operation` (`fetch`, `issue`) and `outcome` (`success`, `error`, `timeout`) |
+| `process_cpu_seconds_total`, `process_resident_memory_bytes` | the process |
+| `jvm_*`, `executor_*`, `lettuce_command_*` | the JVM (memory, `jvm_gc_pause_seconds`, threads), the executors, the store's commands as the mock sees them |
+
+`mock_status_polls_open` is per pod and adds up over the pods; `mock_sessions_live` is the same
+figure from every pod, since they share the store: take its maximum, not its sum. The
+[README of the repository](https://github.com/Test-Government/SID-mock#metrics) has the details.
+The store's pod has no metrics of its own.
+
 ## Security
 
 - **The mock's port has no authentication.** Whoever reaches it starts sessions, and changes,
@@ -140,9 +171,8 @@ redis:
 
 ## Known limits
 
-- The mock has no health address: the probes only open its port, and `helm test` fetches the
-  user list.
-- The mock has no metrics.
+- The probes only open the mock's port, and `helm test` fetches the user list. The mock's
+  `/health` is not used: it also asks the store, and a store that is away would restart the mock.
 - The image starts the JVM without a heap size. Set `resources.limits.memory`; the JVM takes a
   quarter of it unless `JAVA_TOOL_OPTIONS` in `extraEnv` says otherwise
   (`-XX:MaxRAMPercentage=75`).
@@ -158,7 +188,7 @@ redis:
 
 ## Not in this chart
 
-No Ingress, no NetworkPolicy, no persistence or password for the store, no metrics, no
+No Ingress, no NetworkPolicy, no persistence or password for the store, no
 autoscaling, no PodDisruptionBudget: a test tool.
 
 {{ template "chart.valuesSection" . }}

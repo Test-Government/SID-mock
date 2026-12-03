@@ -433,3 +433,18 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "ingress"
+
+  - it: has no scrape annotations unless asked for
+    asserts:
+      - notExists: {path: 'spec.template.metadata.annotations["prometheus.io/scrape"]'}
+
+  - it: annotates the pod for a Prometheus that finds its targets by annotation
+    set:
+      metrics.podAnnotations.enabled: true
+      podAnnotations:
+        example.invalid/note: mock
+    asserts:
+      - equal: {path: 'spec.template.metadata.annotations["prometheus.io/scrape"]', value: "true"}
+      - equal: {path: 'spec.template.metadata.annotations["prometheus.io/port"]', value: "6666"}
+      - equal: {path: 'spec.template.metadata.annotations["prometheus.io/path"]', value: /prometheus}
+      - equal: {path: 'spec.template.metadata.annotations["example.invalid/note"]', value: mock}

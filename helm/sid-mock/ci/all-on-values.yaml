@@ -76,6 +76,15 @@ redis:
     runAsGroup: 20002
   data:
     sizeLimit: 8Mi
+metrics:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s
+    labels:
+      release: prometheus
+  podAnnotations:
+    enabled: true
 podAnnotations:
   example.invalid/note: mock
 podLabels:
