@@ -3,7 +3,7 @@
   "title": "Values of the sid-mock chart",
   "type": "object",
   "additionalProperties": false,
-  "required": ["image", "config", "replicaCount", "service", "serviceAccount", "probes", "security", "tmp", "redis", "tests"],
+  "required": ["image", "config", "metrics", "replicaCount", "service", "serviceAccount", "probes", "security", "tmp", "redis", "tests"],
   "definitions": {
     "digest": {"type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$"},
     "scrapeDuration": {

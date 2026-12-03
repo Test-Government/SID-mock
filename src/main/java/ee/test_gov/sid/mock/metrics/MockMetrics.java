@@ -41,6 +41,8 @@ public class MockMetrics {
         if (store != null) {
             Gauge.builder("mock.sessions.live", store, MockMetrics::keysInStore)
                     .description("Keys in the session store's database: the sessions that have not expired")
+                    // A gauge holds its object weakly by default, and nothing else holds this provider.
+                    .strongReference(true)
                     .register(registry);
         }
         if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) {

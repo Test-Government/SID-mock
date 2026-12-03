@@ -26,7 +26,8 @@ class MetricsSpec extends RedisDependantSpecification {
         }
         sleep(500)
 
-        when:
+        when: "after a collection: a gauge must not lose what it reads"
+        System.gc()
         String during = scrape()
 
         then: "what the mock is holding"
