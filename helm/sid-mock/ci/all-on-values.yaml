@@ -3,8 +3,8 @@
 nameOverride: sid
 fullnameOverride: smart-id-mock-v2
 image:
-  repository: mirror.example.invalid/proxy/nortal/sid-mock
-  tag: v9.9.9
+  repository: mirror.example.invalid/proxy/test-government/sid-mock
+  tag: 9.9.9
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   pullPolicy: Always
   pullSecrets:
@@ -76,6 +76,15 @@ redis:
     runAsGroup: 20002
   data:
     sizeLimit: 8Mi
+metrics:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s
+    labels:
+      release: prometheus
+  podAnnotations:
+    enabled: true
 podAnnotations:
   example.invalid/note: mock
 podLabels:

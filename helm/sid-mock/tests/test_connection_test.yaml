@@ -7,6 +7,9 @@ release:
 chart:
   version: 9.9.9
   appVersion: 8.8.8
+# A checkout has no default image: every test here runs this one unless it says otherwise.
+set:
+  image.tag: 1.2.3
 tests:
   - it: is a hook pod that fetches the user list through the Service
     asserts:
@@ -28,14 +31,14 @@ tests:
 
   - it: runs the mock's own image, so that a mirror needs no third one
     set:
-      image.repository: mirror.example.invalid/nortal/sid-mock
+      image.repository: mirror.example.invalid/test-government/sid-mock
       image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
       image.pullSecrets:
         - name: pull-secret
     asserts:
       - equal:
           path: spec.containers[0].image
-          value: mirror.example.invalid/nortal/sid-mock:v8.8.8@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          value: mirror.example.invalid/test-government/sid-mock:1.2.3@sha256:0000000000000000000000000000000000000000000000000000000000000000
       - equal: {path: spec.imagePullSecrets, value: [{name: pull-secret}]}
 
   - it: follows the Service's port and name

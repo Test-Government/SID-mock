@@ -19,6 +19,11 @@ spec:
       annotations:
         # The mock reads its configuration when it starts: a change of it replaces the pods.
         checksum/config: {{ toJson .Values.config | sha256sum }}
+        {{- if .Values.metrics.podAnnotations.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "6666"
+        prometheus.io/path: /prometheus
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

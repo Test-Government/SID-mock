@@ -1,1 +1,3 @@
-# The defaults: an empty overlay, so that the gates render them under a name.
+# The defaults, and the one value a checkout cannot do without: an image tag.
+image:
+  tag: 9.9.9

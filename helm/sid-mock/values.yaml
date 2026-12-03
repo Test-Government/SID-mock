@@ -1,6 +1,6 @@
 # The sections are fixed so that a later value has a place without a rename: names, image,
-# the mock's configuration, service, probes, resources, security, the session store, placement,
-# pass-throughs, tests. Every default of `config` is the mock's own (README of the repository,
+# the mock's configuration, service, probes, resources, security, the session store, metrics,
+# placement, pass-throughs, tests. Every default of `config` is the mock's own (README of the repository,
 # "Configuration").
 
 # -- Replaces the chart name in object names and labels.
@@ -11,12 +11,14 @@ fullnameOverride: ""
 
 image:
   # -- The mock's image. Behind a registry mirror only this changes.
-  repository: docker.io/nortal/sid-mock
-  # -- Image tag. Empty means `v` + the chart's appVersion. `latest` is refused.
-  # @default -- `v` + appVersion
+  repository: ghcr.io/test-government/sid-mock
+  # -- Image tag: a release of the mock (`1.6.0`). Required unless `digest` is set; `latest` is
+  # refused. A published chart has the release it was published with as its default; a
+  # checkout has none.
   tag: ""
   # -- Image digest (`sha256:` and 64 hexadecimal digits). When set, the reference is
-  # `repository:tag@digest` and the digest decides what runs.
+  # `repository:tag@digest` and the digest decides what runs. A published chart has the digest
+  # of its release as its default.
   digest: ""
   # -- When the kubelet pulls the image.
   pullPolicy: IfNotPresent
@@ -76,8 +78,8 @@ serviceAccount:
   # -- Annotations of the created ServiceAccount.
   annotations: {}
 
-# The mock has no health address: each probe only opens the container's port, which answers
-# once Micronaut is up.
+# Each probe only opens the container's port, which answers once Micronaut is up. The mock's
+# `/health` is left alone: it also asks the store.
 probes:
   startup:
     # -- Hold the other probes back until the port is open once.
@@ -166,6 +168,26 @@ redis:
     # -- Size limit of the `emptyDir` at `/data`, the store's working directory. Persistence is
     # off: nothing is written there.
     sizeLimit: 16Mi
+
+# The mock serves its metrics at `/prometheus` on its port whatever these say: they only decide
+# how a Prometheus is told. Both are off by default, and both may be on.
+metrics:
+  serviceMonitor:
+    # -- Create a ServiceMonitor (`monitoring.coreos.com/v1`) that has the mock's Service
+    # scraped at `/prometheus`. For a cluster that runs the Prometheus Operator: without its
+    # CRD the install fails.
+    enabled: false
+    # -- How often to scrape (`15s`). Empty: the Prometheus' own interval.
+    interval: ""
+    # -- When a scrape is given up (`10s`). Empty: the Prometheus' own.
+    scrapeTimeout: ""
+    # -- Extra labels of the ServiceMonitor, such as the one a Prometheus selects its
+    # ServiceMonitors by.
+    labels: {}
+  podAnnotations:
+    # -- Annotate the mock's pod with `prometheus.io/scrape`, `prometheus.io/port` and
+    # `prometheus.io/path`, for a Prometheus that finds its targets by these annotations.
+    enabled: false
 
 # -- Annotations of the mock's pod.
 podAnnotations: {}

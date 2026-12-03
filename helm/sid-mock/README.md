@@ -1,10 +1,10 @@
 # sid-mock
 
-Chart version 0.1.0-SNAPSHOT, for SID-mock 1.5.0. Kubernetes >=1.25.0-0.
+Chart version 0.0.0-SNAPSHOT. Kubernetes >=1.25.0-0.
 
 [SID-mock](https://github.com/Test-Government/SID-mock), a mock of the Smart-ID relying party
 API v2, on Kubernetes: a Deployment and a Service for the mock, its configuration as a
-ConfigMap, a ServiceAccount, and one Valkey pod with its Service as the store the mock keeps
+ConfigMap, a ServiceAccount, on request a ServiceMonitor, and one Valkey pod with its Service as the store the mock keeps
 its sessions in. A test tool: maintained on a best-effort basis, no support promise, never for
 production.
 
@@ -12,10 +12,17 @@ Licence: MIT, the licence of the repository this chart is part of.
 
 ## Before you install
 
-- **The chart is not published.** Install it from a checkout of the repository.
-- **The image is `docker.io/nortal/sid-mock:v1.5.0`** unless values say otherwise. The
-  repository publishes an image with every merge to `master`, under a new version tag: set
-  `image.tag` for a later one, and `image.digest` to pin what runs.
+- **Take the published chart.** Every release of the mock publishes this chart to
+  `oci://ghcr.io/test-government/charts/sid-mock` under the release's version, and that chart
+  runs the release's image, `ghcr.io/test-government/sid-mock:<version>`, by tag and digest.
+  Both are pulled without a login.
+- **A checkout has no default image.** The chart in the repository (version
+  `0.0.0-SNAPSHOT`) does not know the release that follows its commit: give it `image.tag`
+  and, better, `image.digest`.
+- **Releases up to 1.5.0 are on Docker Hub only**, with a `v` in the tag:
+  `image.repository: docker.io/nortal/sid-mock` and `image.tag: v1.5.0`. They have no chart
+  of their own and no metrics; 1.4.0 has no image at all
+  ([Versions](https://github.com/Test-Government/SID-mock#versions) in the repository).
 - **Two images, one of them not the mock's.** The store is `docker.io/valkey/valkey`. Behind a
   registry mirror both repositories change (see [Behind a registry mirror](#behind-a-registry-mirror)),
   or the store is one of your own (`redis.enabled: false`, `redis.uri`).
@@ -25,7 +32,8 @@ Licence: MIT, the licence of the repository this chart is part of.
 ## Install
 
 ```sh
-helm install sid ./helm/sid-mock --set fullnameOverride=sid-mock
+helm install sid oci://ghcr.io/test-government/charts/sid-mock --version <version> \
+  --set fullnameOverride=sid-mock
 ```
 
 The relying party's Smart-ID address is then
@@ -34,7 +42,7 @@ The relying party's Smart-ID address is then
 
 | Service port | Name | What |
 |---|---|---|
-| 6666 | `http` | the Smart-ID relying party API v2 (`/smart-id-rp/v2/`), the accounts (`/users`), the last requests (`/latest-request`) |
+| 6666 | `http` | the Smart-ID relying party API v2 (`/smart-id-rp/v2/`), the accounts (`/users`), the last requests (`/latest-request`), the metrics (`/prometheus`) |
 
 What the mock answers, and to which accounts, is described in the
 [README of the repository](https://github.com/Test-Government/SID-mock#readme).
@@ -102,6 +110,37 @@ config:
   when tests change accounts.
 - **`replicaCount: 0`** stops the mock and the chart's own store.
 
+## Metrics
+
+The mock serves its own metrics at `/prometheus` on port 6666, in the Prometheus text format
+and without authentication, whatever the values say. The chart only tells a Prometheus where:
+
+```yaml
+metrics:
+  serviceMonitor:
+    enabled: true        # with the Prometheus Operator; its CRD has to be installed
+    labels:
+      release: <the label your Prometheus selects ServiceMonitors by>
+  podAnnotations:
+    enabled: true        # without it: prometheus.io/scrape, /port and /path on the pod
+```
+
+Both are off by default. The names and labels are the ones the Test-Government mocks share:
+
+| Metric | What |
+|---|---|
+| `http_server_requests_seconds` | histogram of the requests answered, by `method`, `uri` (the route, such as `/smart-id-rp/v2/session/{sessionId}`) and `status`; a status poll's wait is in its time |
+| `mock_sessions_live` | sessions the store holds (the keys of its database), completed ones included until they expire |
+| `mock_status_polls_open` | status polls a pod is holding open |
+| `mock_pki_requests_seconds` | histogram of the requests to the test PKI (`config.pki-url`), by `operation` (`fetch`, `issue`) and `outcome` (`success`, `error`, `timeout`) |
+| `process_cpu_seconds_total`, `process_resident_memory_bytes` | the process |
+| `jvm_*`, `executor_*`, `lettuce_command_*` | the JVM (memory, `jvm_gc_pause_seconds`, threads), the executors, the store's commands as the mock sees them |
+
+`mock_status_polls_open` is per pod and adds up over the pods; `mock_sessions_live` is the same
+figure from every pod, since they share the store: take its maximum, not its sum. The
+[README of the repository](https://github.com/Test-Government/SID-mock#metrics) has the details.
+The store's pod has no metrics of its own.
+
 ## Security
 
 - **The mock's port has no authentication.** Whoever reaches it starts sessions, and changes,
@@ -129,7 +168,7 @@ Only the two repositories change, and the `helm test` pod follows the mock's:
 
 ```yaml
 image:
-  repository: <mirror>/nortal/sid-mock
+  repository: <mirror>/test-government/sid-mock
   digest: sha256:<digest>
   pullSecrets:
     - name: <secret>
@@ -140,25 +179,25 @@ redis:
 
 ## Known limits
 
-- The mock has no health address: the probes only open its port, and `helm test` fetches the
-  user list.
-- The mock has no metrics.
+- The probes only open the mock's port, and `helm test` fetches the user list. The mock's
+  `/health` is not used: it also asks the store, and a store that is away would restart the mock.
 - The image starts the JVM without a heap size. Set `resources.limits.memory`; the JVM takes a
   quarter of it unless `JAVA_TOOL_OPTIONS` in `extraEnv` says otherwise
   (`-XX:MaxRAMPercentage=75`).
 
 ## Versions
 
-- The version in the repository ends in `-SNAPSHOT`: the chart has no release and is published
-  nowhere.
-- `appVersion` is the release of the mock whose image the chart runs by default. A later image
-  is a value (`image.tag`), not a change of the chart.
+- The chart has no version of its own: it is published with every release of the mock, as
+  version `x.y.z` for the tag `vx.y.z`, which is the commit it was built from. Its `appVersion`
+  is the same, and its default image is that release by tag and digest.
+- The version in the repository, `0.0.0-SNAPSHOT`, is a checkout and is never published.
+- Another image is a value (`image.tag`, `image.digest`), not a change of the chart.
 - The values are a contract. A key that is renamed or removed is named in the notes of the
   release that does it.
 
 ## Not in this chart
 
-No Ingress, no NetworkPolicy, no persistence or password for the store, no metrics, no
+No Ingress, no NetworkPolicy, no persistence or password for the store, no
 autoscaling, no PodDisruptionBudget: a test tool.
 
 ## Values
@@ -175,11 +214,16 @@ autoscaling, no PodDisruptionBudget: a test tool.
 | extraVolumeMounts | list | `[]` | Extra volume mounts of the mock's container. |
 | extraVolumes | list | `[]` | Extra volumes of the mock's pod. |
 | fullnameOverride | string | `""` | Replaces the whole object name (default: the release name, with the chart name appended unless it already contains it). Set it when other configuration has to name the Service. |
-| image.digest | string | `""` | Image digest (`sha256:` and 64 hexadecimal digits). When set, the reference is `repository:tag@digest` and the digest decides what runs. |
+| image.digest | string | `""` | Image digest (`sha256:` and 64 hexadecimal digits). When set, the reference is `repository:tag@digest` and the digest decides what runs. A published chart has the digest of its release as its default. |
 | image.pullPolicy | string | `"IfNotPresent"` | When the kubelet pulls the image. |
 | image.pullSecrets | list | `[]` | Names of the pull secrets, as `- name: <secret>`. Used by all pods of the chart: the mock's, the store's and the `helm test` pod. |
-| image.repository | string | `"docker.io/nortal/sid-mock"` | The mock's image. Behind a registry mirror only this changes. |
-| image.tag | string | `v` + appVersion | Image tag. Empty means `v` + the chart's appVersion. `latest` is refused. |
+| image.repository | string | `"ghcr.io/test-government/sid-mock"` | The mock's image. Behind a registry mirror only this changes. |
+| image.tag | string | `""` | Image tag: a release of the mock (`1.6.0`). Required unless `digest` is set; `latest` is refused. A published chart has the release it was published with as its default; a checkout has none. |
+| metrics.podAnnotations.enabled | bool | `false` | Annotate the mock's pod with `prometheus.io/scrape`, `prometheus.io/port` and `prometheus.io/path`, for a Prometheus that finds its targets by these annotations. |
+| metrics.serviceMonitor.enabled | bool | `false` | Create a ServiceMonitor (`monitoring.coreos.com/v1`) that has the mock's Service scraped at `/prometheus`. For a cluster that runs the Prometheus Operator: without its CRD the install fails. |
+| metrics.serviceMonitor.interval | string | `""` | How often to scrape (`15s`). Empty: the Prometheus' own interval. |
+| metrics.serviceMonitor.labels | object | `{}` | Extra labels of the ServiceMonitor, such as the one a Prometheus selects its ServiceMonitors by. |
+| metrics.serviceMonitor.scrapeTimeout | string | `""` | When a scrape is given up (`10s`). Empty: the Prometheus' own. |
 | nameOverride | string | `""` | Replaces the chart name in object names and labels. |
 | nodeSelector | object | `{}` | Node selector of all pods of the chart. |
 | podAnnotations | object | `{}` | Annotations of the mock's pod. |

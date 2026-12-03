@@ -1,0 +1,55 @@
+suite: servicemonitor
+templates:
+  - templates/servicemonitor.yaml
+release:
+  name: sid
+  namespace: tools
+chart:
+  version: 9.9.9
+  appVersion: 8.8.8
+tests:
+  - it: is not rendered unless asked for
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: has the mock's Service scraped at /prometheus on the port named http
+    set:
+      metrics.serviceMonitor.enabled: true
+    asserts:
+      - isKind: {of: ServiceMonitor}
+      - isAPIVersion: {of: monitoring.coreos.com/v1}
+      - equal: {path: metadata.name, value: sid-sid-mock}
+      - equal:
+          path: spec
+          value:
+            selector:
+              matchLabels:
+                app.kubernetes.io/name: sid-mock
+                app.kubernetes.io/instance: sid
+                app.kubernetes.io/component: mock
+            endpoints:
+              - port: http
+                path: /prometheus
+
+  - it: takes an interval, a time-out and labels a Prometheus selects by
+    set:
+      metrics.serviceMonitor:
+        enabled: true
+        interval: 15s
+        scrapeTimeout: 10s
+        labels:
+          release: prometheus
+    asserts:
+      - equal: {path: "spec.endpoints[0].interval", value: 15s}
+      - equal: {path: "spec.endpoints[0].scrapeTimeout", value: 10s}
+      - equal: {path: metadata.labels.release, value: prometheus}
+      - equal: {path: 'metadata.labels["app.kubernetes.io/component"]', value: mock}
+
+  - it: refuses an interval that is no duration
+    set:
+      metrics.serviceMonitor:
+        enabled: true
+        interval: often
+    asserts:
+      - failedTemplate:
+          errorPattern: "interval"

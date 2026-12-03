@@ -2,7 +2,7 @@
 [![Docker Image CI](https://github.com/Test-Government/SID-mock/actions/workflows/docker-image.yml/badge.svg)](https://github.com/Test-Government/SID-mock/actions/workflows/docker-image.yml) [![Run tests](https://github.com/Test-Government/SID-mock/actions/workflows/run-tests.yml/badge.svg)](https://github.com/Test-Government/SID-mock/actions/workflows/run-tests.yml)
 
 Java application to act as local replacement for [SID DEMO](https://github.com/SK-EID/smart-id-documentation/wiki/Environment-technical-parameters#demo-parameters).
-Built Docker images are pushed to [Docker Hub](https://hub.docker.com/repository/docker/nortal/sid-mock)
+Every release is published as an image and a Helm chart, see [Versions](#versions).
 
 ## Mocked endpoints
 
@@ -17,6 +17,8 @@ Built Docker images are pushed to [Docker Hub](https://hub.docker.com/repository
   * POST /smart-id-rp/v2/signature/document/{documentnumber}
 * **Session status**
   * GET /smart-id-rp/v2/session/{sessionId}
+
+The mock's own metrics are at `GET /prometheus`, see [Metrics](#metrics).
 
 ## Usage
 ### Requirements
@@ -33,8 +35,25 @@ docker compose up sid-mock-service
 
 ### On Kubernetes
 [`helm/sid-mock`](helm/sid-mock/README.md) is a Helm chart of the image: the mock, its configuration and a small
-Valkey as its session store, all as pods that meet the Pod Security "restricted" profile. It is not published:
-install it from a checkout.
+Valkey as its session store, all as pods that meet the Pod Security "restricted" profile. Every release publishes
+it, with the release's image as its default:
+
+```
+helm install sid oci://ghcr.io/test-government/charts/sid-mock --version <x.y.z>
+```
+
+## Versions
+A merge to `master` is a release `vx.y.z`: the version follows from the commit subjects, and the tag is made
+once the image and the chart are published.
+
+| release | image | chart |
+|---|---|---|
+| after v1.5.0 | `ghcr.io/test-government/sid-mock:<x.y.z>` (no `v`, no `latest`), and the same image as `docker.io/nortal/sid-mock:v<x.y.z>` | `oci://ghcr.io/test-government/charts/sid-mock`, version `<x.y.z>`; it runs that image by tag and digest |
+| v1.5.0 and earlier | `docker.io/nortal/sid-mock:v<x.y.z>` only | none; a later chart runs them with `image.repository: docker.io/nortal/sid-mock` and `image.tag: v<x.y.z>`, without metrics |
+| v1.4.0 | none: the tag exists, its image was never built | none |
+
+The notes of each [release](https://github.com/Test-Government/SID-mock/releases) name its image with the digest.
+`docker.io/nortal/sid-mock:latest` follows the newest release; pin a version instead.
 
 ## MockData (Users)
 Predefined accounts list should mostly match [SID DEMO test accounts list](https://github.com/SK-EID/smart-id-documentation/wiki/Environment-technical-parameters#accounts).
@@ -126,6 +145,26 @@ For this, there are the following endpoints:
 |--------|---------------------------------|
 | GET    | Reset users to predefined list. |
 
+
+## Metrics
+`GET /prometheus` on the mock's port answers in the Prometheus text format, without authentication, in every
+image; there is no setting for it. (`GET /health` answers too, with Micronaut's view of the process and the
+store.) The names and labels below are the ones the Test-Government mocks share, so
+that one dashboard reads all of them.
+
+| metric | type | what it says |
+|---|---|---|
+| `http_server_requests_seconds` | histogram | Requests the mock has answered, with labels `method`, `uri` and `status` (and Micronaut's `exception`). `uri` is the route, such as `/smart-id-rp/v2/session/{sessionId}`, never the address that was asked for; every 404, an unknown session's included, is under `uri="NOT_FOUND"`. A status poll's wait is part of its time. |
+| `mock_sessions_live` | gauge | Sessions the store holds: the keys of its database (one `DBSIZE` per scrape), so sessions that have completed but not yet expired (`sid-mock.expiration`) count, the kept requests of `sid-mock.store-session-init-requests` count, and so does whatever else is in a store that is shared. No value while the store does not answer within a second. |
+| `mock_status_polls_open` | gauge | Status polls this process is holding on its timer, waiting for their session's delay or their own `timeoutMs`. |
+| `mock_pki_requests_seconds` | histogram | Requests the mock has made to ee-eid-test-pki (`sid-mock.pki-url`), with labels `operation` (`fetch` of a PKCS#12, `issue` of an identity) and `outcome`: `success`, `timeout` (the mock gave up: 5 seconds to connect, 60 for the answer) or `error` (any other failure or unexpected status). The PKI's 404 to a `fetch`, its "not issued yet", is a `success`. Absent until the first such request. |
+| `process_cpu_seconds_total` | counter | CPU time of the process. |
+| `process_resident_memory_bytes` | gauge | Resident memory of the process (Linux). |
+
+Both histograms have the buckets 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30 and 60 seconds.
+Beside these, Micrometer's own: the JVM (`jvm_memory_*`, `jvm_gc_pause_seconds`, `jvm_threads_*`), the
+executors (`executor_*`), the store's commands as the mock sees them (`lettuce_command_*`, count, sum and
+maximum per command) and `logback_events_total`.
 
 ## Development
 ### Requirements

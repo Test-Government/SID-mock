@@ -8,6 +8,9 @@ release:
 chart:
   version: 9.9.9
   appVersion: 8.8.8
+# A checkout has no default image: every test here runs this one unless it says otherwise.
+set:
+  image.tag: 1.2.3
 tests:
   - it: is one Deployment named after the release and the chart
     asserts:
@@ -60,21 +63,20 @@ tests:
 
   # --- image
 
-  - it: runs the image tagged v + appVersion
+  - it: refuses to guess an image
+    set:
+      image.tag: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "image.tag or image.digest is required"
+
+  - it: runs the image of the tag
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: docker.io/nortal/sid-mock:v8.8.8
+          value: ghcr.io/test-government/sid-mock:1.2.3
       - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: IfNotPresent}
       - notExists: {path: spec.template.spec.imagePullSecrets}
-
-  - it: takes a tag as it is written
-    set:
-      image.tag: v1.2.3
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].image
-          value: docker.io/nortal/sid-mock:v1.2.3
 
   - it: appends a digest to the tag
     set:
@@ -82,7 +84,16 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: docker.io/nortal/sid-mock:v8.8.8@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          value: ghcr.io/test-government/sid-mock:1.2.3@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+  - it: runs a digest without a tag
+    set:
+      image.tag: ""
+      image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/test-government/sid-mock@sha256:0000000000000000000000000000000000000000000000000000000000000000
 
   - it: refuses the tag latest
     set:
@@ -100,14 +111,14 @@ tests:
 
   - it: takes a mirror's repository, pull policy and pull secrets
     set:
-      image.repository: mirror.example.invalid/nortal/sid-mock
+      image.repository: mirror.example.invalid/test-government/sid-mock
       image.pullPolicy: Always
       image.pullSecrets:
         - name: pull-secret
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: mirror.example.invalid/nortal/sid-mock:v8.8.8
+          value: mirror.example.invalid/test-government/sid-mock:1.2.3
       - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Always}
       - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: pull-secret}]}
 
@@ -433,3 +444,18 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "ingress"
+
+  - it: has no scrape annotations unless asked for
+    asserts:
+      - notExists: {path: 'spec.template.metadata.annotations["prometheus.io/scrape"]'}
+
+  - it: annotates the pod for a Prometheus that finds its targets by annotation
+    set:
+      metrics.podAnnotations.enabled: true
+      podAnnotations:
+        example.invalid/note: mock
+    asserts:
+      - equal: {path: 'spec.template.metadata.annotations["prometheus.io/scrape"]', value: "true"}
+      - equal: {path: 'spec.template.metadata.annotations["prometheus.io/port"]', value: "6666"}
+      - equal: {path: 'spec.template.metadata.annotations["prometheus.io/path"]', value: /prometheus}
+      - equal: {path: 'spec.template.metadata.annotations["example.invalid/note"]', value: mock}

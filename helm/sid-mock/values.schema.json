@@ -6,6 +6,11 @@
   "required": ["image", "config", "replicaCount", "service", "serviceAccount", "probes", "security", "tmp", "redis", "tests"],
   "definitions": {
     "digest": {"type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$"},
+    "scrapeDuration": {
+      "type": "string",
+      "pattern": "^$|^([0-9]+(ms|s|m|h))+$",
+      "description": "A Prometheus duration such as `15s` or `1m30s`, or empty."
+    },
     "tag": {
       "type": "string",
       "pattern": "^$|^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
@@ -166,6 +171,30 @@
         },
         "security": {"$ref": "#/definitions/ids"},
         "data": {"$ref": "#/definitions/sizeLimit"}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["serviceMonitor", "podAnnotations"],
+      "properties": {
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "interval": {"$ref": "#/definitions/scrapeDuration"},
+            "scrapeTimeout": {"$ref": "#/definitions/scrapeDuration"},
+            "labels": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {"enabled": {"type": "boolean"}}
+        }
       }
     },
     "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
