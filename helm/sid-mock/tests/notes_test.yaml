@@ -7,10 +7,13 @@ release:
 chart:
   version: 9.9.9
   appVersion: 8.8.8
+# A checkout has no default image: every test here runs this one unless it says otherwise.
+set:
+  image.tag: 1.2.3
 tests:
   - it: prints the image, the address of the API and what the port leaves open
     asserts:
-      - matchRegexRaw: {pattern: "runs as docker.io/nortal/sid-mock:v8.8.8"}
+      - matchRegexRaw: {pattern: "runs as ghcr.io/test-government/sid-mock:1.2.3"}
       - matchRegexRaw: {pattern: "http://sid-sid-mock.tools.svc:6666/smart-id-rp/v2/"}
       - matchRegexRaw: {pattern: "without authentication"}
       - matchRegexRaw: {pattern: "helm test sid --namespace tools"}

@@ -11,12 +11,14 @@ fullnameOverride: ""
 
 image:
   # -- The mock's image. Behind a registry mirror only this changes.
-  repository: docker.io/nortal/sid-mock
-  # -- Image tag. Empty means `v` + the chart's appVersion. `latest` is refused.
-  # @default -- `v` + appVersion
+  repository: ghcr.io/test-government/sid-mock
+  # -- Image tag: a release of the mock (`1.6.0`). Required unless `digest` is set; `latest` is
+  # refused. A published chart has the release it was published with as its default; a
+  # checkout has none.
   tag: ""
   # -- Image digest (`sha256:` and 64 hexadecimal digits). When set, the reference is
-  # `repository:tag@digest` and the digest decides what runs.
+  # `repository:tag@digest` and the digest decides what runs. A published chart has the digest
+  # of its release as its default.
   digest: ""
   # -- When the kubelet pulls the image.
   pullPolicy: IfNotPresent

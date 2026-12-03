@@ -34,22 +34,26 @@ tr -s '\n ' '  ' < build/chart/chart.yaml | grep -Eq 'description: .*[Nn]o suppo
     || fail "Chart.yaml: the description does not say how far the chart is supported (\"no support promise\")"
 grep -Eq '^kubeVersion: .*[0-9]' build/chart/chart.yaml || fail "Chart.yaml names no lowest Kubernetes version (kubeVersion)"
 grep -Eq '^home: https://' build/chart/chart.yaml || fail "Chart.yaml has no home address"
-grep -Eq '^appVersion: [0-9]+\.[0-9]+\.[0-9]+$' build/chart/chart.yaml || fail "Chart.yaml's appVersion is not a release of the mock (x.y.z)"
+grep -Eq '^version: 0\.0\.0-SNAPSHOT$' build/chart/chart.yaml || fail "Chart.yaml's version is not 0.0.0-SNAPSHOT: the chart's version is the release's, given when it is published"
+if grep -q '^appVersion:' build/chart/chart.yaml; then fail "Chart.yaml has an appVersion: the release gives it when the chart is published"; fi
 for list in keywords sources; do
     entries=$(awk -v list="$list:" '$0 == list { inside = 1; next } inside && /^- ./ { count++; next } { inside = 0 } END { print count + 0 }' build/chart/chart.yaml)
     [ "$entries" -ge 1 ] || fail "Chart.yaml has no entry under $list"
     printf '%s: %s\n' "$list" "$entries"
 done
-grep -E '^(version|appVersion|kubeVersion|home): ' build/chart/chart.yaml
+grep -E '^(version|kubeVersion|home): ' build/chart/chart.yaml
 
 step "the default image is the one the release workflow pushes"
-# The repository of values.yaml without its registry, against the tags of docker-image.yml: the
-# workflow pushes <name>:<the release's tag>, and the chart runs <name>:v<appVersion>.
-image_name=$(sed -n 's/^  repository: docker\.io\/\(.*\)$/\1/p' "$chart/values.yaml" | head -n 1)
-[ -n "$image_name" ] || fail "values.yaml names no image on docker.io"
+# The repository of values.yaml against the tag docker-image.yml pushes and the image
+# chart-package.sh expects: <repository>:<the release's version>, which a published chart runs.
+image_name=$(sed -n 's/^  repository: \(ghcr\.io\/.*\)$/\1/p' "$chart/values.yaml" | head -n 1)
+[ -n "$image_name" ] || fail "values.yaml names no image on ghcr.io"
 # shellcheck disable=SC2016 # the dollar is the workflow's, nothing is to expand
-grep -q "tags: .*$image_name:"'\${{ steps.tag_version.outputs.new_tag }}' .github/workflows/docker-image.yml \
-    || fail ".github/workflows/docker-image.yml does not push $image_name under the release's tag"
+grep -q "tags: $image_name:"'\${{ steps.tag_version.outputs.new_version }}$' .github/workflows/docker-image.yml \
+    || fail ".github/workflows/docker-image.yml does not push $image_name under the release's version"
+# shellcheck disable=SC2016 # the dollars are chart-package.sh's
+grep -q "^expected=\"$image_name:"'\$version@\$digest"$' scripts/chart-package.sh \
+    || fail "scripts/chart-package.sh does not expect $image_name"
 printf '%s\n' "$image_name"
 
 step "the image names no user, so the chart's is its own"
@@ -172,6 +176,28 @@ for file in Chart.yaml values.yaml values.schema.json README.md templates/deploy
     grep -qx "sid-mock/$file" build/chart/package/files.txt || fail "the package lacks $file"
 done
 cat build/chart/package/files.txt
+
+step "a published chart runs the image of its release"
+# scripts/chart-package.sh with a made-up release: the package's defaults render the image by
+# tag and digest, its version and appVersion are the release, and its README says so. Then
+# what it refuses.
+made_up=sha256:$(printf '%064d' 0)
+rm -rf build/chart/published
+chart_sum() { find "$chart" -type f -exec cksum {} + | sort -k 3 | cksum; }
+before=$(chart_sum)
+sh scripts/chart-package.sh 9.9.9 "$made_up" build/chart/published
+helm show chart build/chart/published/sid-mock-9.9.9.tgz > build/chart/published/chart.yaml
+grep -qx 'version: 9.9.9' build/chart/published/chart.yaml || fail "the package's version is not the release"
+grep -qx 'appVersion: 9.9.9' build/chart/published/chart.yaml || fail "the package's appVersion is not the release"
+tar -xzOf build/chart/published/sid-mock-9.9.9.tgz sid-mock/README.md | grep -q '^Chart version 9\.9\.9\. ' \
+    || fail "the packaged README does not name the package's version"
+for refused in "9.9.9-SNAPSHOT $made_up" "v9.9.9 $made_up" "latest $made_up" "9.9.9 sha256:00"; do
+    # shellcheck disable=SC2086 # two arguments on purpose
+    if sh scripts/chart-package.sh $refused build/chart/published 2> /dev/null; then
+        fail "chart-package.sh accepted: $refused"
+    fi
+done
+[ "$(chart_sum)" = "$before" ] || fail "chart-package.sh changed the chart in the repository"
 
 step "README.md is what helm-docs writes"
 helm-docs --chart-search-root helm --log-level warning

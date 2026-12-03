@@ -39,13 +39,13 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 
 {{/*
-Common labels of a component. The version is the mock's, on the store's objects as well: it
-says which release of the chart's application they belong to.
+Common labels of a component. The version is the mock's release a published chart belongs to,
+on the store's objects as well; a checkout has only the chart's own.
 */}}
 {{- define "sid-mock.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .root.Chart.Name .root.Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{ include "sid-mock.selectorLabels" . }}
-app.kubernetes.io/version: {{ .root.Chart.AppVersion | quote }}
+app.kubernetes.io/version: {{ .root.Chart.AppVersion | default .root.Chart.Version | quote }}
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end }}
 
@@ -72,10 +72,13 @@ Name of the ServiceAccount the pods run as.
 {{- end }}
 
 {{/*
-The mock's image reference: repository:tag[@digest], the tag from appVersion when none is given.
+The mock's image reference: repository[:tag][@digest]. One of the two is required: no tag is guessed.
 */}}
 {{- define "sid-mock.image" -}}
-{{- .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}{{ with .Values.image.digest }}@{{ . }}{{ end }}
+{{- if not (or .Values.image.tag .Values.image.digest) -}}
+{{- fail "image.tag or image.digest is required: a chart from a checkout has no default, because the release that follows a commit is not known to it. Take a release of ghcr.io/test-government/sid-mock and, better, its digest (--set image.tag=<x.y.z> --set image.digest=sha256:<digest>), or install the published chart, which has both." -}}
+{{- end -}}
+{{- .Values.image.repository }}{{ with .Values.image.tag }}:{{ . }}{{ end }}{{ with .Values.image.digest }}@{{ . }}{{ end }}
 {{- end }}
 
 {{/*

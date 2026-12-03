@@ -1,6 +1,6 @@
 {{ template "chart.header" . }}
 
-Chart version {{ template "chart.version" . }}, for SID-mock {{ template "chart.appVersion" . }}. Kubernetes {{ template "chart.kubeVersion" . }}.
+Chart version {{ template "chart.version" . }}. Kubernetes {{ template "chart.kubeVersion" . }}.
 
 [SID-mock](https://github.com/Test-Government/SID-mock), a mock of the Smart-ID relying party
 API v2, on Kubernetes: a Deployment and a Service for the mock, its configuration as a
@@ -12,10 +12,17 @@ Licence: MIT, the licence of the repository this chart is part of.
 
 ## Before you install
 
-- **The chart is not published.** Install it from a checkout of the repository.
-- **The image is `docker.io/nortal/sid-mock:v{{ template "chart.appVersion" . }}`** unless values say otherwise. The
-  repository publishes an image with every merge to `master`, under a new version tag: set
-  `image.tag` for a later one, and `image.digest` to pin what runs.
+- **Take the published chart.** Every release of the mock publishes this chart to
+  `oci://ghcr.io/test-government/charts/sid-mock` under the release's version, and that chart
+  runs the release's image, `ghcr.io/test-government/sid-mock:<version>`, by tag and digest.
+  Both are pulled without a login.
+- **A checkout has no default image.** The chart in the repository (version
+  `0.0.0-SNAPSHOT`) does not know the release that follows its commit: give it `image.tag`
+  and, better, `image.digest`.
+- **Releases up to 1.5.0 are on Docker Hub only**, with a `v` in the tag:
+  `image.repository: docker.io/nortal/sid-mock` and `image.tag: v1.5.0`. They have no chart
+  of their own and no metrics; 1.4.0 has no image at all
+  ([Versions](https://github.com/Test-Government/SID-mock#versions) in the repository).
 - **Two images, one of them not the mock's.** The store is `docker.io/valkey/valkey`. Behind a
   registry mirror both repositories change (see [Behind a registry mirror](#behind-a-registry-mirror)),
   or the store is one of your own (`redis.enabled: false`, `redis.uri`).
@@ -25,7 +32,8 @@ Licence: MIT, the licence of the repository this chart is part of.
 ## Install
 
 ```sh
-helm install sid ./helm/sid-mock --set fullnameOverride=sid-mock
+helm install sid oci://ghcr.io/test-government/charts/sid-mock --version <version> \
+  --set fullnameOverride=sid-mock
 ```
 
 The relying party's Smart-ID address is then
@@ -160,7 +168,7 @@ Only the two repositories change, and the `helm test` pod follows the mock's:
 
 ```yaml
 image:
-  repository: <mirror>/nortal/sid-mock
+  repository: <mirror>/test-government/sid-mock
   digest: sha256:<digest>
   pullSecrets:
     - name: <secret>
@@ -179,10 +187,11 @@ redis:
 
 ## Versions
 
-- The version in the repository ends in `-SNAPSHOT`: the chart has no release and is published
-  nowhere.
-- `appVersion` is the release of the mock whose image the chart runs by default. A later image
-  is a value (`image.tag`), not a change of the chart.
+- The chart has no version of its own: it is published with every release of the mock, as
+  version `x.y.z` for the tag `vx.y.z`, which is the commit it was built from. Its `appVersion`
+  is the same, and its default image is that release by tag and digest.
+- The version in the repository, `0.0.0-SNAPSHOT`, is a checkout and is never published.
+- Another image is a value (`image.tag`, `image.digest`), not a change of the chart.
 - The values are a contract. A key that is renamed or removed is named in the notes of the
   release that does it.
 

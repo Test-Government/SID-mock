@@ -2,7 +2,7 @@
 [![Docker Image CI](https://github.com/Test-Government/SID-mock/actions/workflows/docker-image.yml/badge.svg)](https://github.com/Test-Government/SID-mock/actions/workflows/docker-image.yml) [![Run tests](https://github.com/Test-Government/SID-mock/actions/workflows/run-tests.yml/badge.svg)](https://github.com/Test-Government/SID-mock/actions/workflows/run-tests.yml)
 
 Java application to act as local replacement for [SID DEMO](https://github.com/SK-EID/smart-id-documentation/wiki/Environment-technical-parameters#demo-parameters).
-Built Docker images are pushed to [Docker Hub](https://hub.docker.com/repository/docker/nortal/sid-mock)
+Every release is published as an image and a Helm chart, see [Versions](#versions).
 
 ## Mocked endpoints
 
@@ -35,8 +35,25 @@ docker compose up sid-mock-service
 
 ### On Kubernetes
 [`helm/sid-mock`](helm/sid-mock/README.md) is a Helm chart of the image: the mock, its configuration and a small
-Valkey as its session store, all as pods that meet the Pod Security "restricted" profile. It is not published:
-install it from a checkout.
+Valkey as its session store, all as pods that meet the Pod Security "restricted" profile. Every release publishes
+it, with the release's image as its default:
+
+```
+helm install sid oci://ghcr.io/test-government/charts/sid-mock --version <x.y.z>
+```
+
+## Versions
+A merge to `master` is a release `vx.y.z`: the version follows from the commit subjects, and the tag is made
+once the image and the chart are published.
+
+| release | image | chart |
+|---|---|---|
+| after v1.5.0 | `ghcr.io/test-government/sid-mock:<x.y.z>` (no `v`, no `latest`), and the same image as `docker.io/nortal/sid-mock:v<x.y.z>` | `oci://ghcr.io/test-government/charts/sid-mock`, version `<x.y.z>`; it runs that image by tag and digest |
+| v1.5.0 and earlier | `docker.io/nortal/sid-mock:v<x.y.z>` only | none; a later chart runs them with `image.repository: docker.io/nortal/sid-mock` and `image.tag: v<x.y.z>`, without metrics |
+| v1.4.0 | none: the tag exists, its image was never built | none |
+
+The notes of each [release](https://github.com/Test-Government/SID-mock/releases) name its image with the digest.
+`docker.io/nortal/sid-mock:latest` follows the newest release; pin a version instead.
 
 ## MockData (Users)
 Predefined accounts list should mostly match [SID DEMO test accounts list](https://github.com/SK-EID/smart-id-documentation/wiki/Environment-technical-parameters#accounts).

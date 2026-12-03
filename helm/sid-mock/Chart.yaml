@@ -5,11 +5,10 @@ description: >-
   party API v2 for tests, with the small Redis-compatible store it keeps its sessions in. A test
   tool with no support promise, never for production.
 type: application
-# appVersion is the mock's release whose image the chart runs by default (the image tag without
-# its "v"). The chart is versioned on its own, and a version that ends in -SNAPSHOT is a
-# checkout, not a publication.
-version: 0.1.0-SNAPSHOT
-appVersion: "1.5.0"
+# The chart is published with every release of the mock, under the release's version, which is
+# then its appVersion as well (scripts/chart-package.sh). In the repository it has neither: a
+# version that ends in -SNAPSHOT is a checkout, not a publication.
+version: 0.0.0-SNAPSHOT
 kubeVersion: ">=1.25.0-0"
 keywords:
   - smart-id
