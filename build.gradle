@@ -34,7 +34,7 @@ dependencies {
     testImplementation(platform("org.testcontainers:testcontainers-bom:1.21.4"))
     testImplementation("org.testcontainers:spock")
     testImplementation("org.testcontainers:testcontainers")
-    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
+    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.79")
 }
 
 
